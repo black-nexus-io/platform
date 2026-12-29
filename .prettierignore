@@ -1,4 +1,4 @@
 node_modules
 .next
-apps/web/next-env.d.ts
-apps/web/tsconfig.tsbuildinfo
+**/next-env.d.ts
+**/tsconfig.tsbuildinfo
