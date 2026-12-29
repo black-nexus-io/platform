@@ -4,7 +4,7 @@
     --panel: #161514;
     --panel2: #1c1b1a;
     --line: #302d29;
-    --muted: #a79f95;
+    --muted: #8a8a8a;
     --text: #f5f0e7;
     --accent: #c8a98e;
     --green: #8eaa91;
@@ -117,7 +117,8 @@ button {
     font: 600 34px Arial;
     margin-top: 8px;
 }
-.connection-panel {
+.connection-panel,
+.settings-fields {
     display: grid;
     grid-template-columns: 1.1fr 1fr 1fr 1fr auto;
     gap: 14px;
@@ -146,6 +147,7 @@ button {
     margin-top: 4px;
 }
 .connection-panel label,
+.settings-fields label,
 .form-block label {
     display: flex;
     flex-direction: column;
@@ -154,6 +156,7 @@ button {
     font-size: 10px;
 }
 .connection-panel input,
+.settings-fields input,
 .form-block input,
 .form-block select,
 .form-block textarea {
@@ -168,6 +171,7 @@ button {
     min-width: 0;
 }
 .connection-panel input:focus,
+.settings-fields input:focus,
 .form-block input:focus,
 .form-block select:focus,
 .form-block textarea:focus {
@@ -200,19 +204,19 @@ button {
 .stat-card {
     border: 1px solid var(--line);
     background: var(--panel);
-    padding: 17px 19px;
+    padding: 12px 16px;
 }
 .stat-card > span {
     display: block;
 }
 .stat-card strong {
     display: block;
-    font: 600 29px Arial;
-    margin: 8px 0 2px;
+    font: 600 25px Arial;
+    margin: 5px 0 1px;
 }
 .stat-card small {
     font-size: 10px;
-    color: var(--muted);
+    color: #8a8a8a;
 }
 .content-grid {
     display: grid;
@@ -545,7 +549,8 @@ button {
     .workspace {
         padding: 0 25px;
     }
-    .connection-panel {
+    .connection-panel,
+    .settings-fields {
         grid-template-columns: 1fr 1fr 1fr;
     }
     .connection-title {
@@ -574,7 +579,8 @@ button {
     .heading-meta {
         display: none;
     }
-    .connection-panel {
+    .connection-panel,
+    .settings-fields {
         grid-template-columns: 1fr 1fr;
     }
     .connection-title {
@@ -616,4 +622,149 @@ button {
     border-top: 1px solid var(--line);
     font-size: 10px;
     color: var(--muted);
+}
+
+/* Focused workspace controls and modal surfaces */
+.topbar-right {
+    gap: 10px;
+}
+.topbar-action {
+    min-height: 34px;
+    padding: 9px 11px;
+    font-size: 9px;
+}
+.live-indicator.online {
+    color: #d7ded7;
+}
+.live-indicator.offline {
+    color: #8a8a8a;
+}
+.live-indicator.offline i {
+    background: #777;
+}
+input::placeholder,
+textarea::placeholder {
+    color: #8a8a8a;
+    opacity: 1;
+}
+.modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    justify-content: flex-end;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(4px);
+}
+.modal-panel {
+    width: min(540px, 100%);
+    height: 100%;
+    overflow-y: auto;
+    padding: 30px;
+    background: #111;
+    border-left: 1px solid #414141;
+    box-shadow: -24px 0 70px rgba(0, 0, 0, 0.45);
+    animation: slide-in 0.2s ease-out;
+}
+.settings-modal {
+    width: min(620px, 100%);
+}
+.modal-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--line);
+}
+.modal-heading h2 {
+    margin: 0;
+    font-size: 23px;
+    font-weight: 600;
+}
+.modal-heading .eyebrow {
+    margin-bottom: 8px;
+}
+.modal-close {
+    width: 34px;
+    height: 34px;
+    border: 1px solid #414141;
+    border-radius: 3px;
+    color: #eee;
+    background: transparent;
+    font-size: 23px;
+    line-height: 1;
+}
+.modal-close:hover {
+    background: #252525;
+}
+.modal-description {
+    margin: 18px 0;
+    color: #8a8a8a;
+    font-size: 12px;
+    line-height: 1.6;
+}
+.modal-form {
+    border-top: 0;
+    padding: 22px 0 0;
+}
+.modal-form .form-title {
+    display: none;
+}
+.modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+}
+.settings-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 18px 0 22px;
+}
+.settings-fields .connection-title {
+    padding: 0;
+}
+.settings-fields .connect-button {
+    display: none;
+}
+@keyframes slide-in {
+    from {
+        transform: translateX(18px);
+        opacity: 0.7;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+@media (max-width: 850px) {
+    .topbar {
+        height: auto;
+        min-height: 72px;
+        gap: 14px;
+        flex-wrap: wrap;
+        padding: 12px 0;
+    }
+    .topbar-right {
+        justify-content: flex-end;
+        flex-wrap: wrap;
+    }
+    .topbar-action {
+        font-size: 8px;
+    }
+}
+@media (max-width: 650px) {
+    .topbar-right {
+        width: 100%;
+        justify-content: flex-start;
+    }
+    .topbar-action {
+        flex: 1;
+    }
+    .modal-panel {
+        padding: 22px 18px;
+    }
 }

@@ -47,7 +47,7 @@ const nextStates: Record<string, string[]> = {
 
 export default function HomePage() {
   const [apiUrl, setApiUrl] = useState(
-    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000",
+    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010",
   );
   const [tenantId, setTenantId] = useState(
     process.env.NEXT_PUBLIC_TENANT_ID ?? "00000000-0000-4000-8000-000000000001",
@@ -62,6 +62,10 @@ export default function HomePage() {
   const [selectedCase, setSelectedCase] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
+  const [systemOnline, setSystemOnline] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showVendorModal, setShowVendorModal] = useState(false);
+  const [showCaseModal, setShowCaseModal] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [vendorForm, setVendorForm] = useState({
     legal_name: "",
@@ -128,6 +132,7 @@ export default function HomePage() {
       await refresh();
       setNotice({ kind: "success", message: success });
     } catch (error) {
+      setSystemOnline(false);
       setNotice({
         kind: "error",
         message: error instanceof Error ? error.message : "Unexpected error",
@@ -152,6 +157,7 @@ export default function HomePage() {
         description: "",
       });
     }, "Vendor created.");
+    setShowVendorModal(false);
   }
 
   async function createCase(event: FormEvent<HTMLFormElement>) {
@@ -164,6 +170,7 @@ export default function HomePage() {
       });
       setSelectedCase(created.id);
     }, "Review case created.");
+    setShowCaseModal(false);
   }
 
   async function updateCaseState(state: string) {
@@ -199,10 +206,31 @@ export default function HomePage() {
           />
         </a>
         <div className="topbar-right">
-          <span className="product-tag">NEXUS DOSSIER ENGINE</span>
-          <span className="live-indicator">
-            <i /> WORKSPACE
+          <span
+            className={
+              "live-indicator " + (systemOnline ? "online" : "offline")
+            }
+          >
+            <i /> SYSTEM // {systemOnline ? "ONLINE" : "OFFLINE"}
           </span>
+          <button
+            className="button button-secondary topbar-action"
+            onClick={() => setShowSettings(true)}
+          >
+            SETTINGS
+          </button>
+          <button
+            className="button button-primary topbar-action"
+            onClick={() => setShowVendorModal(true)}
+          >
+            + NEW VENDOR
+          </button>
+          <button
+            className="button button-primary topbar-action"
+            onClick={() => setShowCaseModal(true)}
+          >
+            + NEW REVIEW CASE
+          </button>
         </div>
       </header>
 
@@ -224,57 +252,6 @@ export default function HomePage() {
               .padStart(2, "0")}
           </strong>
         </div>
-      </section>
-
-      <section className="connection-panel">
-        <div className="connection-title">
-          <span className="connection-dot" />
-          <div>
-            <strong>API connection</strong>
-            <small>Development identity · explicit tenant scope</small>
-          </div>
-        </div>
-        <label>
-          API URL
-          <input
-            value={apiUrl}
-            onChange={(e) => setApiUrl(e.target.value)}
-            placeholder="http://localhost:8000"
-          />
-        </label>
-        <label>
-          Tenant ID
-          <input
-            value={tenantId}
-            onChange={(e) => setTenantId(e.target.value)}
-            placeholder="Tenant UUID"
-          />
-        </label>
-        <label>
-          Development user ID
-          <input
-            value={userId}
-            onChange={(e) => setUserId(e.target.value)}
-            placeholder="User UUID"
-          />
-        </label>
-        <button
-          className="button button-secondary connect-button"
-          onClick={() =>
-            refresh()
-              .then(() =>
-                setNotice({
-                  kind: "success",
-                  message: "Connected to Vendor Review API.",
-                }),
-              )
-              .catch((e: Error) =>
-                setNotice({ kind: "error", message: e.message }),
-              )
-          }
-        >
-          Connect
-        </button>
       </section>
 
       {notice && (
@@ -340,7 +317,7 @@ export default function HomePage() {
           <div className="vendor-list">
             {activeVendors.length === 0 ? (
               <div className="empty-state">
-                No vendors yet. Add the first vendor using the form.
+                No vendors yet. Create the first vendor from the header.
               </div>
             ) : (
               activeVendors.map((vendor) => (
@@ -381,65 +358,6 @@ export default function HomePage() {
               </button>
             </div>
           )}
-          <form className="form-block" onSubmit={createVendor}>
-            <div className="form-title">
-              <h3>Add vendor</h3>
-              <span>New record</span>
-            </div>
-            <label>
-              Legal name
-              <input
-                required
-                value={vendorForm.legal_name}
-                onChange={(e) =>
-                  setVendorForm({ ...vendorForm, legal_name: e.target.value })
-                }
-                placeholder="e.g. Acme Services Ltd"
-              />
-            </label>
-            <div className="field-pair">
-              <label>
-                Display name
-                <input
-                  value={vendorForm.display_name}
-                  onChange={(e) =>
-                    setVendorForm({
-                      ...vendorForm,
-                      display_name: e.target.value,
-                    })
-                  }
-                  placeholder="Optional"
-                />
-              </label>
-              <label>
-                Category
-                <input
-                  value={vendorForm.category}
-                  onChange={(e) =>
-                    setVendorForm({ ...vendorForm, category: e.target.value })
-                  }
-                  placeholder="e.g. IT services"
-                />
-              </label>
-            </div>
-            <label>
-              Description
-              <textarea
-                rows={2}
-                value={vendorForm.description}
-                onChange={(e) =>
-                  setVendorForm({ ...vendorForm, description: e.target.value })
-                }
-                placeholder="Scope or short vendor summary"
-              />
-            </label>
-            <button
-              className="button button-primary"
-              disabled={busy || !tenantId || !userId}
-            >
-              Create vendor <span>↗</span>
-            </button>
-          </form>
         </section>
 
         <section className="panel review-panel">
@@ -454,7 +372,7 @@ export default function HomePage() {
             <div className="case-list">
               {cases.length === 0 ? (
                 <div className="empty-state">
-                  No review cases. Create a review for a selected vendor.
+                  No review cases yet. Start a review from the header.
                 </div>
               ) : (
                 cases.map((item) => (
@@ -550,95 +468,334 @@ export default function HomePage() {
               )}
             </div>
           </div>
-          <form className="form-block case-form" onSubmit={createCase}>
-            <div className="form-title">
-              <h3>Start a review</h3>
-              <span>New case</span>
-            </div>
-            <label>
-              Vendor
-              <select
-                required
-                value={selectedVendor}
-                onChange={(e) => setSelectedVendor(e.target.value)}
-              >
-                <option value="">Select vendor</option>
-                {vendors
-                  .filter((v) => !v.archived_at)
-                  .map((vendor) => (
-                    <option key={vendor.id} value={vendor.id}>
-                      {vendor.display_name || vendor.legal_name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <div className="field-pair">
-              <label>
-                Review type
-                <select
-                  value={caseForm.review_type}
-                  onChange={(e) =>
-                    setCaseForm({ ...caseForm, review_type: e.target.value })
-                  }
-                >
-                  <option value="onboarding">Onboarding</option>
-                  <option value="renewal">Renewal</option>
-                </select>
-              </label>
-              <label>
-                Review date
-                <input
-                  type="date"
-                  required
-                  value={caseForm.review_date}
-                  onChange={(e) =>
-                    setCaseForm({ ...caseForm, review_date: e.target.value })
-                  }
-                />
-              </label>
-            </div>
-            <div className="field-pair">
-              <label>
-                Business owner
-                <input
-                  value={caseForm.business_owner}
-                  onChange={(e) =>
-                    setCaseForm({ ...caseForm, business_owner: e.target.value })
-                  }
-                  placeholder="Owner name"
-                />
-              </label>
-              <label>
-                Review reason
-                <input
-                  value={caseForm.review_reason}
-                  onChange={(e) =>
-                    setCaseForm({ ...caseForm, review_reason: e.target.value })
-                  }
-                  placeholder="Reason for review"
-                />
-              </label>
-            </div>
-            <label>
-              Service scope
-              <textarea
-                rows={2}
-                value={caseForm.service_scope}
-                onChange={(e) =>
-                  setCaseForm({ ...caseForm, service_scope: e.target.value })
-                }
-                placeholder="Services, systems, or data involved"
-              />
-            </label>
-            <button
-              className="button button-primary"
-              disabled={busy || !selectedVendor || !tenantId || !userId}
-            >
-              Create review case <span>↗</span>
-            </button>
-          </form>
         </section>
       </div>
+      {showSettings && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowSettings(false);
+          }}
+        >
+          <section
+            className="modal-panel settings-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
+          >
+            <div className="modal-heading">
+              <div>
+                <p className="eyebrow">SYSTEM CONFIGURATION</p>
+                <h2 id="settings-title">Settings / Environment</h2>
+              </div>
+              <button
+                className="modal-close"
+                onClick={() => setShowSettings(false)}
+                aria-label="Close settings"
+              >
+                ×
+              </button>
+            </div>
+            <p className="modal-description">
+              Local development connection and explicit tenant identity. These
+              values are not displayed in the workspace.
+            </p>
+            <section className="settings-fields">
+              <div className="connection-title">
+                <span className="connection-dot" />
+                <div>
+                  <strong>API connection</strong>
+                  <small>Development identity · explicit tenant scope</small>
+                </div>
+              </div>
+              <label>
+                API URL
+                <input
+                  value={apiUrl}
+                  onChange={(e) => setApiUrl(e.target.value)}
+                  placeholder="http://localhost:8000"
+                />
+              </label>
+              <label>
+                Tenant ID
+                <input
+                  value={tenantId}
+                  onChange={(e) => setTenantId(e.target.value)}
+                  placeholder="Tenant UUID"
+                />
+              </label>
+              <label>
+                Development user ID
+                <input
+                  value={userId}
+                  onChange={(e) => setUserId(e.target.value)}
+                  placeholder="User UUID"
+                />
+              </label>
+              <button
+                className="button button-secondary connect-button"
+                onClick={() =>
+                  refresh()
+                    .then(() =>
+                      setNotice({
+                        kind: "success",
+                        message: "Connected to Vendor Review API.",
+                      }),
+                    )
+                    .catch((e: Error) =>
+                      setNotice({ kind: "error", message: e.message }),
+                    )
+                }
+              >
+                Connect
+              </button>
+            </section>
+
+            <div className="modal-actions">
+              <button
+                className="button button-secondary"
+                onClick={() => setShowSettings(false)}
+              >
+                Close
+              </button>
+              <button
+                className="button button-primary"
+                onClick={() =>
+                  refresh()
+                    .then(() => {
+                      setNotice({
+                        kind: "success",
+                        message: "Connected to Vendor Review API.",
+                      });
+                      setShowSettings(false);
+                    })
+                    .catch((e: Error) =>
+                      setNotice({ kind: "error", message: e.message }),
+                    )
+                }
+              >
+                Test connection
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+      {showVendorModal && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowVendorModal(false);
+          }}
+        >
+          <section
+            className="modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vendor-modal-title"
+          >
+            <div className="modal-heading">
+              <div>
+                <p className="eyebrow">VENDOR DIRECTORY / NEW RECORD</p>
+                <h2 id="vendor-modal-title">Add vendor</h2>
+              </div>
+              <button
+                className="modal-close"
+                onClick={() => setShowVendorModal(false)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <form className="form-block modal-form" onSubmit={createVendor}>
+              <div className="form-title">
+                <h3>Add vendor</h3>
+                <span>New record</span>
+              </div>
+              <label>
+                Legal name
+                <input
+                  required
+                  value={vendorForm.legal_name}
+                  onChange={(e) =>
+                    setVendorForm({ ...vendorForm, legal_name: e.target.value })
+                  }
+                  placeholder="e.g. Acme Services Ltd"
+                />
+              </label>
+              <div className="field-pair">
+                <label>
+                  Display name
+                  <input
+                    value={vendorForm.display_name}
+                    onChange={(e) =>
+                      setVendorForm({
+                        ...vendorForm,
+                        display_name: e.target.value,
+                      })
+                    }
+                    placeholder="Optional"
+                  />
+                </label>
+                <label>
+                  Category
+                  <input
+                    value={vendorForm.category}
+                    onChange={(e) =>
+                      setVendorForm({ ...vendorForm, category: e.target.value })
+                    }
+                    placeholder="e.g. IT services"
+                  />
+                </label>
+              </div>
+              <label>
+                Description
+                <textarea
+                  rows={2}
+                  value={vendorForm.description}
+                  onChange={(e) =>
+                    setVendorForm({
+                      ...vendorForm,
+                      description: e.target.value,
+                    })
+                  }
+                  placeholder="Scope or short vendor summary"
+                />
+              </label>
+              <button
+                className="button button-primary"
+                disabled={busy || !tenantId || !userId}
+              >
+                Create vendor <span>↗</span>
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+      {showCaseModal && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowCaseModal(false);
+          }}
+        >
+          <section
+            className="modal-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="case-modal-title"
+          >
+            <div className="modal-heading">
+              <div>
+                <p className="eyebrow">GOVERNANCE / NEW REVIEW</p>
+                <h2 id="case-modal-title">Start a review</h2>
+              </div>
+              <button
+                className="modal-close"
+                onClick={() => setShowCaseModal(false)}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+            <form className="form-block modal-form" onSubmit={createCase}>
+              <div className="form-title">
+                <h3>Start a review</h3>
+                <span>New case</span>
+              </div>
+              <label>
+                Vendor
+                <select
+                  required
+                  value={selectedVendor}
+                  onChange={(e) => setSelectedVendor(e.target.value)}
+                >
+                  <option value="">Select vendor</option>
+                  {vendors
+                    .filter((v) => !v.archived_at)
+                    .map((vendor) => (
+                      <option key={vendor.id} value={vendor.id}>
+                        {vendor.display_name || vendor.legal_name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="field-pair">
+                <label>
+                  Review type
+                  <select
+                    value={caseForm.review_type}
+                    onChange={(e) =>
+                      setCaseForm({ ...caseForm, review_type: e.target.value })
+                    }
+                  >
+                    <option value="onboarding">Onboarding</option>
+                    <option value="renewal">Renewal</option>
+                  </select>
+                </label>
+                <label>
+                  Review date
+                  <input
+                    type="date"
+                    required
+                    value={caseForm.review_date}
+                    onChange={(e) =>
+                      setCaseForm({ ...caseForm, review_date: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="field-pair">
+                <label>
+                  Business owner
+                  <input
+                    value={caseForm.business_owner}
+                    onChange={(e) =>
+                      setCaseForm({
+                        ...caseForm,
+                        business_owner: e.target.value,
+                      })
+                    }
+                    placeholder="Owner name"
+                  />
+                </label>
+                <label>
+                  Review reason
+                  <input
+                    value={caseForm.review_reason}
+                    onChange={(e) =>
+                      setCaseForm({
+                        ...caseForm,
+                        review_reason: e.target.value,
+                      })
+                    }
+                    placeholder="Reason for review"
+                  />
+                </label>
+              </div>
+              <label>
+                Service scope
+                <textarea
+                  rows={2}
+                  value={caseForm.service_scope}
+                  onChange={(e) =>
+                    setCaseForm({ ...caseForm, service_scope: e.target.value })
+                  }
+                  placeholder="Services, systems, or data involved"
+                />
+              </label>
+              <button
+                className="button button-primary"
+                disabled={busy || !selectedVendor || !tenantId || !userId}
+              >
+                Create review case <span>↗</span>
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
       <footer className="footer">
         <span>BLACK NEXUS / NEXUS DOSSIER ENGINE</span>
         <span>
