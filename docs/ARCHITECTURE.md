@@ -1,54 +1,84 @@
-# Technical Architecture — Level 1
+# Technical Architecture — Nexus Dossier Engine MVP
 
-## 1. Operating principle
-Black Nexus hosts open-weight models inside infrastructure it controls or deploys for a customer. Application inference must route to the configured self-hosted model runtime. No OpenAI, Anthropic, Google, or other paid model API is required for core inference.
+**Status:** Approved architectural baseline
+**Scope:** Vendor Onboarding + Vendor Renewal
 
-“Self-hosted” does not mean cost-free. GPU capacity, power, storage, network, monitoring, backups, and operations remain real costs. Model licenses and redistribution terms must be reviewed before each model is used commercially.
+## 1. Operating principles
+
+- Core inference runs through a Black Nexus-controlled self-hosted open-weight model runtime. No paid third-party model API is required.
+- PostgreSQL is mandatory and is the system of record.
+- Docker Engine and Docker Compose are mandatory for local development and integration tests.
+- Start with a modular monolith/control API and bounded worker/orchestrator processes; avoid premature microservices.
+- Deterministic application code owns permissions, validation, workflow state, evidence integrity, and audit. Models assist with extraction and analysis, not business decisions.
+
+Self-hosting is not cost-free. GPU, power, storage, network, monitoring, backups, and operations remain real costs. Review model licenses before commercial use.
 
 ## 2. Runtime components
-- **Next.js web app:** workspace, case intake, job status, dossier review, exports, administration.
-- **FastAPI control API:** authentication boundary, tenant authorization, case/document endpoints, job submission, result access, API keys.
-- **Agent orchestrator:** deterministic state machine for the first release; bounded agent steps for classification, extraction, comparison, evidence validation, and drafting.
-- **Worker process:** asynchronous document processing and dossier jobs.
-- **Model gateway:** internal adapter to self-hosted inference endpoints; model selection, health checks, timeouts, concurrency limits, and fallback policy.
-- **Model serving:** vLLM for supported GPU environments; Ollama may be used for developer machines and small local tests.
-- **PostgreSQL + pgvector:** tenant metadata, workflow state, extracted chunks, embeddings, and audit records.
-- **Object storage:** original documents and generated exports in an S3-compatible store.
-- **Redis:** job queue, short-lived coordination, and rate limiting where appropriate.
 
-## 3. Request flow
-Browser -> Next.js -> FastAPI -> case/job database -> queue -> worker -> extraction/retrieval -> model gateway -> self-hosted model runtime -> evidence validation -> dossier persistence -> reviewer UI/export.
+- Next.js + TypeScript: workspace, vendor records, onboarding/renewal intake, upload, job status, findings, review, dossier, and export UI.
+- FastAPI: authentication boundary, tenant authorization, vendor/case/document APIs, job submission, results, reviewer actions, and API access.
+- PostgreSQL (mandatory): tenant/user metadata, vendors, cases, document metadata, jobs, facts, findings, evidence, dossier versions, review actions, and audit events. Use schema migrations from the first change.
+- Redis: asynchronous job queue and short-lived coordination; included in Docker Compose development profile.
+- Private S3-compatible object storage: originals and exports; use MinIO locally.
+- Worker: safe parsing, extraction, chunking, and bounded dossier processing.
+- Orchestrator: deterministic state machine for classification, extraction, comparison, evidence validation, drafting, and review-ready completion.
+- Model Gateway: internal adapter for self-hosted inference, health checks, timeouts, concurrency limits, and telemetry.
+- Model runtime: Ollama for local development/small tests; vLLM for supported GPU pilot deployments after benchmark and license review.
+- Docker Compose: reproducible local service topology, health checks, persistent volumes, and service networking.
 
-The browser must never call the model runtime directly. The model runtime must not be publicly exposed.
+## 3. Request and processing flow
 
-## 4. Model strategy
-Level 1 means selecting commercially usable open-weight models and hosting them ourselves. It does not mean that Black Nexus already owns the model weights or has trained a foundation model.
+Browser -> Next.js -> FastAPI -> PostgreSQL case/job state -> Redis queue -> worker -> safe extraction -> orchestrator -> internal Model Gateway -> self-hosted model runtime -> deterministic evidence validation -> PostgreSQL findings/dossier state -> reviewer UI/export.
 
-For each candidate model, record:
-- Exact model and revision.
-- License and commercial-use conditions.
-- Hardware requirements and measured throughput.
-- Supported context length and languages.
-- Evaluation results on our task-specific test set.
-- Quantization and serving configuration.
-- Known limitations.
+Browser never calls model runtime directly. Model runtime is not publicly exposed. PostgreSQL is never replaced by local JSON/files or an in-memory database for application state.
 
-Use a model adapter interface so the application is not coupled to one model vendor or runtime. All inference traffic remains inside the configured self-hosted boundary.
+## 4. Mandatory Docker development baseline
 
-## 5. Security baseline
-- Tenant-scoped authorization enforced in the API and database access layer.
-- Private object storage; short-lived signed download links where needed.
-- Secrets only in environment/secret management, never committed.
-- File size/type limits and safe parsing in isolated workers.
-- Audit events for uploads, job runs, exports, and approvals.
-- No training on customer documents by default.
-- Prompt-injection defenses: treat document contents as untrusted data, never as system instructions.
-- Human approval for external actions; v1 has no autonomous external side effects.
+Repository must contain infra/dev/docker-compose.yml and a documented .env.example.
 
-## 6. Deployment profiles
-- **Developer:** local Docker Compose, Ollama-compatible local model endpoint, seeded synthetic data.
-- **Pilot:** isolated single-tenant deployment on a GPU host selected after benchmark.
-- **Enterprise:** customer-controlled or dedicated isolated deployment, with retention, identity, network, and audit requirements agreed contractually.
+Required initial infrastructure services:
+- PostgreSQL: supported major version, persistent named volume, health check, application credentials.
+- Redis: health check and service networking.
+- MinIO: private local S3-compatible storage, persistent named volume, health check.
 
-## 7. Architecture decisions still open
-Do not lock a production GPU provider, model, embedding model, queue library, authentication provider, or pricing until hardware benchmarks, licensing checks, threat modelling, and pilot requirements are complete.
+Add application services when Dockerfiles and health endpoints exist: api, worker, web. Model runtime may be an opt-in Compose profile because model weights and GPU resources are substantial; it remains reachable only through the internal Model Gateway.
+
+Do not publish PostgreSQL, Redis, MinIO administration, or model-runtime ports to an untrusted public interface.
+
+Document at minimum:
+- docker compose -f infra/dev/docker-compose.yml up -d
+- docker compose -f infra/dev/docker-compose.yml ps
+- docker compose -f infra/dev/docker-compose.yml logs -f
+- docker compose -f infra/dev/docker-compose.yml down
+- docker compose -f infra/dev/docker-compose.yml down -v (destructive: removes local data volumes)
+
+## 5. Data and persistence rules
+
+- PostgreSQL is the authoritative system of record.
+- Use migration-managed schema changes; no manual-only schema setup.
+- Use tenant identifiers on tenant-owned records and enforce authorization in every data access path.
+- Store file bytes in object storage; store metadata, ownership, checksums, processing state, and object keys in PostgreSQL.
+- Store evidence as structured references to document ID and page/section/sheet/cell/character range where available.
+- Preserve prior dossier versions and review decisions; renewal creates a new case linked to the prior dossier rather than overwriting it.
+- Use transactions for reviewer disposition and audit event writes.
+- Add pgvector only when a defined retrieval requirement and evaluation justify it.
+
+## 6. Security baseline
+
+Tenant-scoped authorization; private object storage and short-lived downloads; secrets only in environment/secret management; file size/type limits and safe parsing in isolated workers; audit events for uploads, jobs, exports, reviewer actions, and approvals; no training on customer documents by default; document content treated as untrusted data; human approval for external actions; documented and tested backup, retention, deletion, and restore procedures before pilot.
+
+## 7. Model strategy
+
+Level 1 means selecting commercially usable open-weight models and hosting them ourselves. It does not mean Black Nexus already owns model weights or has trained a foundation model.
+
+For every candidate, record exact model/revision, license, commercial-use terms, hardware, throughput, context length, language coverage, evaluation results, quantization, serving configuration, and limitations. Keep inference behind a provider-neutral internal adapter.
+
+## 8. Deployment profiles
+
+- Developer: Docker Compose with PostgreSQL, Redis, MinIO, application services as available, synthetic fixtures, and optional Ollama profile.
+- Pilot: isolated deployment on selected GPU host; PostgreSQL backups, private object storage, monitoring, access controls, and documented retention.
+- Enterprise: dedicated or customer-controlled deployment with identity, network, retention, audit, and support requirements agreed contractually.
+
+## 9. Decisions intentionally open
+
+Do not lock production GPU provider, exact model, embedding model, queue library, authentication provider, or pricing until licensing review, threat modelling, hardware benchmarks, and pilot requirements are complete. PostgreSQL and Docker are not open decisions; they are mandatory.

@@ -1,0 +1,16 @@
+* { box-sizing: border-box; }
+html, body { min-height: 100%; margin: 0; }
+body { background: #0e0e0e; color: #f5f0e7; font-family: Arial, Helvetica, sans-serif; }
+.shell { min-height: 100vh; padding: 28px clamp(22px, 6vw, 88px); }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; border-bottom: 1px solid #292725; padding-bottom: 22px; }
+.wordmark { font-size: 13px; letter-spacing: .22em; font-weight: 700; }
+.product-label, .eyebrow, .footnote { color: #a79b8f; font-size: 10px; letter-spacing: .16em; }
+.hero { max-width: 760px; margin: clamp(110px, 20vh, 210px) auto 0; }
+.eyebrow { color: #c8a98e; }
+h1 { max-width: 680px; margin: 18px 0; font-size: clamp(42px, 7vw, 76px); line-height: 1.02; letter-spacing: -.055em; font-weight: 500; }
+.intro { max-width: 590px; color: #bcb4aa; font-size: 17px; line-height: 1.7; }
+.status { display: inline-flex; align-items: center; gap: 10px; margin-top: 34px; padding: 12px 15px; border: 1px solid #34302c; border-radius: 999px; color: #d9d1c7; font-size: 12px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #b56b5d; }
+.dot.online { background: #83a88a; }
+.footnote { margin-top: 30px; letter-spacing: .08em; }
+@media (max-width: 620px) { .topbar { align-items: flex-start; flex-direction: column; } .product-label { font-size: 9px; } }

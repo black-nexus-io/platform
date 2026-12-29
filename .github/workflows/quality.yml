@@ -1,0 +1,93 @@
+name: Repository quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python-quality:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies and tooling
+        run: python -m pip install --upgrade pip && python -m pip install -r apps/api/requirements.txt ruff mypy
+      - name: Ruff lint
+        run: ruff check .
+      - name: Ruff format check
+        run: ruff format --check .
+      - name: Mypy strict type check
+        run: mypy apps/api services tests
+      - name: Pytest unit suite
+        run: pytest tests/unit
+
+  web-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: ESLint
+        run: npm run lint:web
+      - name: TypeScript type check
+        run: npm run typecheck:web
+      - name: Prettier check
+        run: npm run format:check
+      - name: Next.js production build
+        run: npm run build:web
+
+  infrastructure-integration:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql+psycopg://nexus:local-dev-only@localhost:5432/nexus
+      PYTHONPATH: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose configuration
+        run: docker compose -f infra/dev/docker-compose.yml config --quiet
+      - name: Build and start infrastructure and app services
+        run: docker compose -f infra/dev/docker-compose.yml up -d --build --wait --wait-timeout 240
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: python -m pip install -r apps/api/requirements.txt
+      - name: Apply Alembic migrations against PostgreSQL
+        run: alembic -c apps/api/alembic.ini upgrade head
+      - name: Run PostgreSQL integration tests
+        run: pytest tests/integration
+      - name: Verify pgvector extension
+        run: docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -tAc "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')" | grep -Fx t
+      - name: Verify Redis
+        run: docker compose -f infra/dev/docker-compose.yml exec -T redis redis-cli ping | grep -Fx PONG
+      - name: Verify PostgreSQL named-volume persistence
+        run: |
+          docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS compose_persistence_probe (id integer PRIMARY KEY, marker text NOT NULL)"
+          docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -c "INSERT INTO compose_persistence_probe (id, marker) VALUES (1, 'survives-restart') ON CONFLICT (id) DO UPDATE SET marker = EXCLUDED.marker"
+          docker compose -f infra/dev/docker-compose.yml restart postgres
+          docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -tAc "SELECT marker FROM compose_persistence_probe WHERE id = 1" | grep -Fx survives-restart
+      - name: Stop and remove CI volumes
+        if: always()
+        run: docker compose -f infra/dev/docker-compose.yml down -v
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
