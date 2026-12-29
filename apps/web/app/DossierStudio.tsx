@@ -121,6 +121,19 @@ export default function DossierStudio({
       setBusy(false);
     }
   }
+  async function approveDossier() {
+    setBusy(true);
+    try {
+      await api("/api/v1/review-cases/" + caseId + "/dossier/approve", {
+        method: "POST",
+      });
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Dossier approval failed");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function addFinding() {
     setBusy(true);
     try {
@@ -311,6 +324,24 @@ export default function DossierStudio({
             >
               SAVE DOSSIER VERSION
             </button>
+            <button
+              className="button button-secondary"
+              disabled={
+                busy ||
+                !data.report ||
+                data.findings.some(
+                  (finding) => finding.review_status === "pending",
+                )
+              }
+              onClick={() => void approveDossier()}
+            >
+              APPROVE DOSSIER
+            </button>
+            <p className="report-meta">
+              {data.report?.status === "approved"
+                ? "REVIEWER APPROVED"
+                : "AWAITING FINAL REVIEWER APPROVAL"}
+            </p>
           </div>
         </section>
         <section className="studio-column findings-column">

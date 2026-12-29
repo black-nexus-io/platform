@@ -496,6 +496,43 @@ def review_finding(finding_id: UUID, decision: str, access: TenantDep, db: DbDep
     return {"id": str(finding.id), "review_status": finding.review_status}
 
 
+@router.post("/review-cases/{case_id}/dossier/approve")
+def approve_dossier(case_id: UUID, access: TenantDep, db: DbDep) -> dict[str, Any]:
+    """Require a designated reviewer to approve the complete dossier version."""
+    require_reviewer(access)
+    _case(db, access.tenant_id, case_id)
+    report = db.scalar(
+        select(DossierReport)
+        .where(
+            DossierReport.tenant_id == access.tenant_id,
+            DossierReport.review_case_id == case_id,
+        )
+        .order_by(DossierReport.version.desc())
+    )
+    if report is None:
+        raise HTTPException(status_code=404, detail="Dossier report not found")
+    findings = list(
+        db.scalars(
+            select(DossierFinding).where(
+                DossierFinding.tenant_id == access.tenant_id,
+                DossierFinding.report_id == report.id,
+            )
+        )
+    )
+    if any(item.review_status == "pending" for item in findings):
+        raise HTTPException(
+            status_code=409, detail="All findings require human review before dossier approval"
+        )
+    if report.status == "approved":
+        raise HTTPException(status_code=409, detail="Dossier version is already approved")
+    report.status = "approved"
+    db.add(
+        _audit(access, "dossier_report", report.id, "dossier.approved", {"version": report.version})
+    )
+    db.commit()
+    return {"id": str(report.id), "version": report.version, "status": report.status}
+
+
 @router.get("/review-cases/{case_id}/dossier/export")
 def export_dossier(case_id: UUID, access: TenantDep, db: DbDep) -> Response:
     """Render a reviewer-cleared dossier as a downloadable PDF."""
@@ -518,6 +555,10 @@ def export_dossier(case_id: UUID, access: TenantDep, db: DbDep) -> Response:
             )
         )
     )
+    if report.status != "approved":
+        raise HTTPException(
+            status_code=409, detail="Dossier must be approved by a reviewer before export"
+        )
     if any(f.review_status == "pending" for f in findings):
         raise HTTPException(
             status_code=409, detail="All findings require human review before export"

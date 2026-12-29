@@ -153,6 +153,12 @@ def test_document_ingestion_tenant_isolation_and_human_review(
             )
             assert reviewed.status_code == 200, reviewed.text
             assert reviewed.json()["review_status"] == "approved"
+            approved_report = client.post(
+                f"/api/v1/review-cases/{case_id}/dossier/approve",
+                headers=headers_a,
+            )
+            assert approved_report.status_code == 200, approved_report.text
+            assert approved_report.json()["status"] == "approved"
             exported = client.get(
                 f"/api/v1/review-cases/{case_id}/dossier/export", headers=headers_a
             )
