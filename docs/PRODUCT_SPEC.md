@@ -130,9 +130,20 @@ Every material factual claim must link to source evidence. Claims without suffic
 
 ## 9. Review states and decision authority
 
-Finding states: pending, accepted, edited, dismissed, needs_clarification.
+The MVP case workflow uses these persisted states:
 
-Case dispositions: in_review, approved_by_reviewer, rejected_by_reviewer, on_hold, withdrawn.
+- `DRAFT`
+- `DOCUMENTS_UPLOADED`
+- `PROCESSING`
+- `READY_FOR_REVIEW`
+- `IN_REVIEW`
+- `APPROVED`
+- `REJECTED`
+- `DOSSIER_EXPORTED`
+
+Allowed transitions are server-validated: `DRAFT → DOCUMENTS_UPLOADED → PROCESSING → READY_FOR_REVIEW → IN_REVIEW`; an `IN_REVIEW` case may become `APPROVED` or `REJECTED`; an `APPROVED` case may become `DOSSIER_EXPORTED`. `REJECTED` and `DOSSIER_EXPORTED` are terminal. Only a tenant member with the reviewer role may approve or reject. Every mutation and state transition is recorded in the same PostgreSQL transaction as its audit event.
+
+Finding states: pending, accepted, edited, dismissed, needs_clarification.
 
 Only an authorized human reviewer may set final disposition. Record reviewer identity, timestamp, decision, and rationale where required. AI recommendations never change case disposition.
 

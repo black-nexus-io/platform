@@ -67,6 +67,7 @@ class TenantMembership(Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="viewer")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -93,6 +94,15 @@ class Vendor(Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+Index(
+    "uq_vendors_tenant_legal_name_active_ci",
+    Vendor.tenant_id,
+    func.lower(Vendor.legal_name),
+    unique=True,
+    postgresql_where=Vendor.archived_at.is_(None),
+)
+
+
 class ReviewCase(Base):
     __tablename__ = "review_cases"
     __table_args__ = (
@@ -110,7 +120,9 @@ class ReviewCase(Base):
         UniqueConstraint("tenant_id", "id", name="uq_review_cases_tenant_id"),
         CheckConstraint("review_type IN ('onboarding', 'renewal')", name="ck_review_case_type"),
         CheckConstraint(
-            "status IN ('draft', 'collecting', 'processing', 'in_review', 'approved_by_reviewer', 'rejected_by_reviewer', 'on_hold', 'withdrawn')",
+            "status IN ('DRAFT', 'DOCUMENTS_UPLOADED', 'PROCESSING', "
+            "'READY_FOR_REVIEW', 'IN_REVIEW', 'APPROVED', 'REJECTED', "
+            "'DOSSIER_EXPORTED')",
             name="ck_review_case_status",
         ),
         Index("ix_review_cases_tenant_vendor", "tenant_id", "vendor_id"),
@@ -119,7 +131,9 @@ class ReviewCase(Base):
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     vendor_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     review_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft")
+    status: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="DRAFT", server_default="DRAFT"
+    )
     review_date: Mapped[date] = mapped_column(Date, nullable=False)
     review_reason: Mapped[str | None] = mapped_column(Text)
     business_owner: Mapped[str | None] = mapped_column(String(200))
@@ -130,6 +144,24 @@ class ReviewCase(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class ReviewCaseStatusMigrationBackup(Base):
+    """Preserve legacy case states so an untouched upgrade can be reversed."""
+
+    __tablename__ = "review_case_status_migration_backup"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "review_case_id"],
+            ["review_cases.tenant_id", "review_cases.id"],
+            ondelete="CASCADE",
+            name="fk_review_case_status_migration_backup_case",
+        ),
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    review_case_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    original_status: Mapped[str] = mapped_column(String(30), nullable=False)
+    upgraded_status: Mapped[str] = mapped_column(String(30), nullable=False)
 
 
 class Document(Base):

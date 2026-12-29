@@ -91,3 +91,9 @@ See `docs/ENGINEERING_CONVENTIONS.md`, `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTUR
 ## Current implementation status
 
 M1 repository conventions, initial Compose stack, PostgreSQL schema and first Alembic migration, FastAPI health/readiness API, and Next.js shell are implemented in the working tree. Runtime acceptance remains dependent on Docker being available. See DELIVERY_PLAN for the exact status and CI gates.
+
+Vendor and review-case APIs require trusted authentication middleware to set an
+`app.auth.VerifiedPrincipal` on the request state. No production identity
+verifier is configured yet; requests without a verified principal are rejected.
+Tenant selection through `X-Tenant-ID` is treated as untrusted and is accepted
+only when the principal has an active membership and active user record.

@@ -4,12 +4,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.db import get_engine
+from app.routes import router as vendor_review_router
 
 app = FastAPI(
     title="Nexus Dossier Engine API",
     version="0.1.0",
     description="Vendor review workflow API for Black Nexus.",
 )
+app.include_router(vendor_review_router)
 
 
 @app.get("/health/live", tags=["health"])

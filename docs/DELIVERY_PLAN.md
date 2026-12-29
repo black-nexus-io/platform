@@ -307,3 +307,16 @@ Implemented FastAPI liveness/readiness endpoints, lazy PostgreSQL engine/session
 ### Verification status
 
 Local runtime acceptance cannot run until Docker Engine/Compose is available. GitHub Actions now has an integration job that builds and starts the Compose stack, applies migrations against PostgreSQL, runs PostgreSQL-backed integration tests, verifies pgvector/Redis, and checks database volume persistence. Do not mark Docker/Compose acceptance complete until that job passes on GitHub.
+
+
+## BN-M2-01 implementation update — 2026-12-29
+
+The vendor and review-case API implementation is present locally on branch `bn-m2-01-implementation`. It includes tenant-scoped vendor create/read/update/archive, case create/read/update, active-membership authorization, role checks, server-side workflow transitions, atomic audit events, case-insensitive active vendor-name uniqueness, and PostgreSQL migrations. Requests fail closed unless trusted authentication middleware supplies a verified principal; no production identity provider is configured yet.
+
+Local checks completed on the development machine:
+- Ruff lint and format: passed.
+- Strict mypy: passed.
+- Unit tests: 9 passed.
+- ESLint, TypeScript, Prettier, and Next.js production build: passed.
+
+Acceptance remains incomplete. PostgreSQL integration tests and Alembic upgrade/downgrade have not been run against a disposable PostgreSQL 16 + pgvector database because Docker Engine/Compose are unavailable on this machine. The local Python runtime is 3.14 rather than the repository's supported 3.12, so CI on Python 3.12 remains required. The UI does not yet expose the vendor/review workflow, and trusted identity middleware must be configured before authenticated end-to-end use. Do not mark BN-M2-01 complete until the PostgreSQL integration job passes and the API can be exercised with a real verified identity.
