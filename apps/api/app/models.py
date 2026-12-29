@@ -141,7 +141,7 @@ class Document(Base):
             ondelete="CASCADE",
             name="fk_documents_tenant_case",
         ),
-        UniqueConstraint("tenant_id", "id", name="uq_documents_tenant_id"),
+        Index("uq_documents_tenant_id", "tenant_id", "id", unique=True),
         UniqueConstraint("object_key", name="uq_documents_object_key"),
         CheckConstraint("size_bytes > 0", name="ck_documents_positive_size"),
         CheckConstraint(
