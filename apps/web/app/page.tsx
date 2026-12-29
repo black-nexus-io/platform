@@ -124,19 +124,24 @@ export default function HomePage() {
   const vendorForCase = (id: string) =>
     vendors.find((vendor) => vendor.id === id)?.legal_name ?? "Unknown vendor";
 
-  async function run(action: () => Promise<unknown>, success: string) {
+  async function run(
+    action: () => Promise<unknown>,
+    success: string,
+  ): Promise<boolean> {
     setBusy(true);
     setNotice(null);
     try {
       await action();
       await refresh();
       setNotice({ kind: "success", message: success });
+      return true;
     } catch (error) {
       setSystemOnline(false);
       setNotice({
         kind: "error",
         message: error instanceof Error ? error.message : "Unexpected error",
       });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -144,7 +149,7 @@ export default function HomePage() {
 
   async function createVendor(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await run(async () => {
+    const createdSuccessfully = await run(async () => {
       const created = await api("/api/v1/vendors", {
         method: "POST",
         body: JSON.stringify(vendorForm),
@@ -157,20 +162,20 @@ export default function HomePage() {
         description: "",
       });
     }, "Vendor created.");
-    setShowVendorModal(false);
+    if (createdSuccessfully) setShowVendorModal(false);
   }
 
   async function createCase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedVendor) return;
-    await run(async () => {
+    const createdSuccessfully = await run(async () => {
       const created = await api("/api/v1/review-cases", {
         method: "POST",
         body: JSON.stringify({ ...caseForm, vendor_id: selectedVendor }),
       });
       setSelectedCase(created.id);
     }, "Review case created.");
-    setShowCaseModal(false);
+    if (createdSuccessfully) setShowCaseModal(false);
   }
 
   async function updateCaseState(state: string) {
