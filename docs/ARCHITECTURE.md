@@ -19,7 +19,7 @@ Self-hosting is not cost-free. GPU, power, storage, network, monitoring, backups
 - FastAPI: authentication boundary, tenant authorization, vendor/case/document APIs, job submission, results, reviewer actions, and API access.
 - PostgreSQL (mandatory): tenant/user metadata, vendors, cases, document metadata, jobs, facts, findings, evidence, dossier versions, review actions, and audit events. Use schema migrations from the first change.
 - Redis: asynchronous job queue and short-lived coordination; included in Docker Compose development profile.
-- Private S3-compatible object storage: originals and exports; use MinIO locally.
+- Private S3-compatible object storage: originals and exports; use SeaweedFS locally as the S3-compatible object store.
 - Worker: safe parsing, extraction, chunking, and bounded dossier processing.
 - Orchestrator: deterministic state machine for classification, extraction, comparison, evidence validation, drafting, and review-ready completion.
 - Model Gateway: internal adapter for self-hosted inference, health checks, timeouts, concurrency limits, and telemetry.
@@ -37,15 +37,17 @@ Browser never calls model runtime directly. Model runtime is not publicly expose
 Repository must contain infra/dev/docker-compose.yml and a documented .env.example.
 
 Required initial infrastructure services:
+
 - PostgreSQL: supported major version, persistent named volume, health check, application credentials.
 - Redis: health check and service networking.
-- MinIO: private local S3-compatible storage, persistent named volume, health check.
+- SeaweedFS: private local S3-compatible storage, persistent named volume, health check.
 
 Add application services when Dockerfiles and health endpoints exist: api, worker, web. Model runtime may be an opt-in Compose profile because model weights and GPU resources are substantial; it remains reachable only through the internal Model Gateway.
 
-Do not publish PostgreSQL, Redis, MinIO administration, or model-runtime ports to an untrusted public interface.
+Do not publish PostgreSQL, Redis, object-storage administration, or model-runtime ports to an untrusted public interface.
 
 Document at minimum:
+
 - docker compose -f infra/dev/docker-compose.yml up -d
 - docker compose -f infra/dev/docker-compose.yml ps
 - docker compose -f infra/dev/docker-compose.yml logs -f
@@ -75,7 +77,7 @@ For every candidate, record exact model/revision, license, commercial-use terms,
 
 ## 8. Deployment profiles
 
-- Developer: Docker Compose with PostgreSQL, Redis, MinIO, application services as available, synthetic fixtures, and optional Ollama profile.
+- Developer: Docker Compose with PostgreSQL, Redis, SeaweedFS, application services as available, synthetic fixtures, and optional Ollama profile.
 - Pilot: isolated deployment on selected GPU host; PostgreSQL backups, private object storage, monitoring, access controls, and documented retention.
 - Enterprise: dedicated or customer-controlled deployment with identity, network, retention, audit, and support requirements agreed contractually.
 

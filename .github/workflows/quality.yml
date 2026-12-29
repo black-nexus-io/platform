@@ -14,8 +14,8 @@ jobs:
     env:
       PYTHONPATH: apps/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Python dependencies and tooling
@@ -32,8 +32,8 @@ jobs:
   web-quality:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -55,12 +55,12 @@ jobs:
       PYTHONPATH: apps/api
       RUN_POSTGRES_INTEGRATION: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Validate Compose configuration
         run: docker compose -f infra/dev/docker-compose.yml config --quiet
       - name: Build and start infrastructure and app services
         run: docker compose -f infra/dev/docker-compose.yml up -d --build --wait --wait-timeout 240
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install backend dependencies
@@ -73,6 +73,10 @@ jobs:
         run: docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -tAc "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')" | grep -Fx t
       - name: Verify Redis
         run: docker compose -f infra/dev/docker-compose.yml exec -T redis redis-cli ping | grep -Fx PONG
+      - name: Verify S3-compatible object storage
+        run: |
+          docker compose -f infra/dev/docker-compose.yml exec -T object-storage curl -fsS http://127.0.0.1:9333/cluster/healthz
+          curl --silent --show-error --output /dev/null http://127.0.0.1:9000
       - name: Verify PostgreSQL named-volume persistence
         run: |
           docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS compose_persistence_probe (id integer PRIMARY KEY, marker text NOT NULL)"
@@ -86,9 +90,12 @@ jobs:
   secret-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install Gitleaks CLI
+        run: |
+          docker pull zricethezav/gitleaks:latest
+      - name: Scan repository history for secrets
+        run: |
+          docker run --rm -v "${{ github.workspace }}:/path" zricethezav/gitleaks:latest git --redact --no-banner /path

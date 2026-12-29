@@ -8,14 +8,14 @@ Nexus Dossier Engine is a B2B vendor review product for mid-market companies. It
 
 PostgreSQL 16 + pgvector is the system of record. Docker Engine and Docker Compose v2 are required for the reproducible local stack and PostgreSQL integration tests. SQLite and in-memory database fallbacks are not supported.
 
-The Compose stack includes PostgreSQL, Redis, MinIO, FastAPI, and Next.js. Published ports bind to localhost only.
+The Compose stack includes PostgreSQL, Redis, SeaweedFS (S3-compatible object storage), FastAPI, and Next.js. Published ports bind to localhost only.
 
 ## Stack
 
 - Web: Next.js + TypeScript
 - API: Python 3.12 + FastAPI
 - Persistence: PostgreSQL 16 + pgvector, Alembic migrations
-- Infrastructure: Docker Compose v2, Redis 7.4, MinIO
+- Infrastructure: Docker Compose v2, Redis 7.4, SeaweedFS (S3-compatible object storage)
 - Quality: Ruff, mypy, pytest, ESLint, TypeScript, Prettier, Gitleaks, GitHub Actions
 
 ## Local prerequisites
@@ -40,8 +40,9 @@ The API container applies Alembic migrations before starting. Service URLs:
 - API readiness (PostgreSQL): http://localhost:8000/health/ready
 - PostgreSQL: localhost:5432
 - Redis: localhost:6379
-- MinIO S3 API: http://localhost:9000
-- MinIO Console: http://localhost:9001
+- SeaweedFS S3 API: http://localhost:9000
+
+The SeaweedFS administrative interfaces are not published to the host.
 
 Manual migration command from the repository root:
 
