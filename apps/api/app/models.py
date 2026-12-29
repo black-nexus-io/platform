@@ -190,6 +190,7 @@ class Document(Base):
     mime_type: Mapped[str] = mapped_column(String(150), nullable=False)
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    checklist_item_key: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="uploaded")
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -281,3 +282,75 @@ class AuditEvent(Base):
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class DossierReport(Base):
+    """Versioned structured vendor dossier snapshot."""
+
+    __tablename__ = "dossier_reports"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "review_case_id"],
+            ["review_cases.tenant_id", "review_cases.id"],
+            ondelete="CASCADE",
+            name="fk_dossier_reports_tenant_case",
+        ),
+        UniqueConstraint(
+            "tenant_id", "review_case_id", "version", name="uq_dossier_report_version"
+        ),
+        CheckConstraint("version > 0", name="ck_dossier_report_version"),
+        CheckConstraint(
+            "status IN ('draft', 'in_review', 'approved')", name="ck_dossier_report_status"
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    review_case_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
+    executive_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    vendor_profile: Mapped[dict[str, Any]] = mapped_column(
+        JsonDocument, nullable=False, default=dict
+    )
+    assessment: Mapped[dict[str, Any]] = mapped_column(JsonDocument, nullable=False, default=dict)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DossierFinding(Base):
+    """A traceable finding linked to a dossier version and optional source document."""
+
+    __tablename__ = "dossier_findings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "report_id"],
+            ["dossier_reports.tenant_id", "dossier_reports.id"],
+            ondelete="CASCADE",
+            name="fk_dossier_findings_tenant_report",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "document_id"],
+            ["documents.tenant_id", "documents.id"],
+            name="fk_dossier_findings_tenant_document",
+        ),
+        CheckConstraint(
+            "severity IN ('low', 'medium', 'high', 'critical', 'informational')",
+            name="ck_dossier_finding_severity",
+        ),
+        CheckConstraint(
+            "review_status IN ('pending', 'approved', 'rejected')",
+            name="ck_dossier_finding_review_status",
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    report_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    document_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    page_reference: Mapped[str | None] = mapped_column(String(100))
+    source_excerpt: Mapped[str | None] = mapped_column(String(2000))
+    review_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

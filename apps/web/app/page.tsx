@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import DossierStudio from "./DossierStudio";
 import { FormEvent, useCallback, useMemo, useState } from "react";
 
 type Vendor = {
@@ -84,7 +85,8 @@ export default function HomePage() {
   const api = useCallback(
     async (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      headers.set("Content-Type", "application/json");
+      if (!(init.body instanceof FormData))
+        headers.set("Content-Type", "application/json");
       if (tenantId) headers.set("X-Tenant-ID", tenantId);
       if (userId) headers.set("X-Dev-User-ID", userId);
       const response = await fetch(`${apiUrl.replace(/\/$/, "")}${path}`, {
@@ -475,6 +477,15 @@ export default function HomePage() {
           </div>
         </section>
       </div>
+      {currentCase && (
+        <DossierStudio
+          caseId={currentCase.id}
+          api={api}
+          apiUrl={apiUrl}
+          tenantId={tenantId}
+          userId={userId}
+        />
+      )}
       {showSettings && (
         <div
           className="modal-backdrop"

@@ -12,6 +12,7 @@ from starlette.responses import Response
 from app.auth import VerifiedPrincipal
 from app.config import get_settings
 from app.db import get_engine
+from app.document_routes import router as document_router
 from app.routes import router as vendor_review_router
 
 app = FastAPI(
@@ -24,7 +25,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-Tenant-ID", "X-Dev-User-ID", "Authorization"],
 )
 
@@ -52,6 +53,7 @@ async def local_development_identity(
 
 
 app.include_router(vendor_review_router)
+app.include_router(document_router)
 
 
 @app.get("/health/live", tags=["health"])
