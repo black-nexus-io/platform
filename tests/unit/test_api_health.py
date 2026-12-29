@@ -1,3 +1,5 @@
+from typing import NoReturn
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,7 +17,7 @@ def test_readiness_fails_closed_without_database_configuration(
 ) -> None:
     from app import main
 
-    def unavailable_engine() -> None:
+    def unavailable_engine() -> NoReturn:
         raise ValueError("DATABASE_URL is required")
 
     monkeypatch.setattr(main, "get_engine", unavailable_engine)

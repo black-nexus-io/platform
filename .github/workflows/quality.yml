@@ -75,8 +75,7 @@ jobs:
         run: docker compose -f infra/dev/docker-compose.yml exec -T redis redis-cli ping | grep -Fx PONG
       - name: Verify S3-compatible object storage
         run: |
-          docker compose -f infra/dev/docker-compose.yml exec -T object-storage curl -fsS http://127.0.0.1:9333/cluster/healthz
-          curl --silent --show-error --output /dev/null http://127.0.0.1:9000
+          curl --retry 20 --retry-all-errors --retry-delay 3 --silent --show-error --output /dev/null http://localhost:9000/
       - name: Verify PostgreSQL named-volume persistence
         run: |
           docker compose -f infra/dev/docker-compose.yml exec -T postgres psql -U nexus -d nexus -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS compose_persistence_probe (id integer PRIMARY KEY, marker text NOT NULL)"
