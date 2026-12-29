@@ -190,14 +190,13 @@ export default function HomePage() {
       <header className="topbar">
         <a className="brand" href="#">
           <Image
-            className="brand-mark"
-            src="/black-nexus-mark.svg"
+            className="brand-logo"
+            src="/black-nexus-logo.webp"
             alt="Black Nexus"
-            width={34}
-            height={34}
+            width={480}
+            height={146}
             priority
           />
-          <span>BLACK NEXUS</span>
         </a>
         <div className="topbar-right">
           <span className="product-tag">NEXUS DOSSIER ENGINE</span>
