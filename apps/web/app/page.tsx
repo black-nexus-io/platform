@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useMemo, useState } from "react";
 
 type Vendor = {
   id: string;
@@ -107,13 +107,6 @@ export default function HomePage() {
     setVendors(vendorRows);
     setCases(caseRows);
   }, [api, tenantId, userId]);
-
-  useEffect(() => {
-    if (!tenantId || !userId) return;
-    refresh().catch((error: Error) =>
-      setNotice({ kind: "error", message: error.message }),
-    );
-  }, [refresh, tenantId, userId]);
 
   const activeVendors = useMemo(
     () => vendors.filter((vendor) => showArchived || !vendor.archived_at),
