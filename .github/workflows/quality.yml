@@ -63,6 +63,11 @@ jobs:
         run: docker compose -f infra/dev/docker-compose.yml config --quiet
       - name: Build and start infrastructure and app services
         run: docker compose -f infra/dev/docker-compose.yml up -d --build --wait --wait-timeout 240
+      - name: Capture service logs when startup fails
+        if: failure()
+        run: |
+          docker compose -f infra/dev/docker-compose.yml ps --all
+          docker compose -f infra/dev/docker-compose.yml logs --no-color --tail=200 api postgres redis object-storage
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -106,4 +111,4 @@ jobs:
       - name: Install Gitleaks CLI
         run: docker pull zricethezav/gitleaks:latest
       - name: Scan repository history for secrets
-        run: docker run --rm -v "${{ github.workspace }}:/path" zricethezav/gitleaks:latest git --source=/path --redact --no-banner
+        run: docker run --rm -v "${{ github.workspace }}:/path" zricethezav/gitleaks:latest git --redact --no-banner /path
