@@ -25,7 +25,7 @@ jobs:
       - name: Ruff format check
         run: ruff format --check .
       - name: Mypy strict type check
-        run: mypy apps/api services tests
+        run: mypy apps/api/app services tests
       - name: Pytest unit suite
         run: pytest tests/unit
 
@@ -53,6 +53,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg://nexus:local-dev-only@localhost:5432/nexus
       PYTHONPATH: apps/api
+      RUN_POSTGRES_INTEGRATION: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose configuration

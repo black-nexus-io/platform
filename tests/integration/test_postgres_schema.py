@@ -6,7 +6,11 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 DATABASE_URL = os.getenv("DATABASE_URL")
-pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="Requires PostgreSQL from Docker Compose")
+RUN_POSTGRES_INTEGRATION = os.getenv("RUN_POSTGRES_INTEGRATION") == "1"
+pytestmark = pytest.mark.skipif(
+    not RUN_POSTGRES_INTEGRATION or not DATABASE_URL,
+    reason="Requires the PostgreSQL service started by Docker Compose in CI",
+)
 
 
 def test_postgresql_schema_pgvector_and_tenant_constraints() -> None:
@@ -15,10 +19,10 @@ def test_postgresql_schema_pgvector_and_tenant_constraints() -> None:
     tenant_a, tenant_b, vendor_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     try:
         with engine.begin() as connection:
-            extensions = connection.execute(
+            extension = connection.execute(
                 text("SELECT extname FROM pg_extension WHERE extname = 'vector'")
             ).scalar_one_or_none()
-            assert extensions == "vector"
+            assert extension == "vector"
 
             tables = set(
                 connection.execute(

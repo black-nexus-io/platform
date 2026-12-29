@@ -1,5 +1,5 @@
 """Environment-backed application settings."""
-import os
+
 from functools import lru_cache
 
 from pydantic import Field

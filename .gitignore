@@ -13,3 +13,6 @@ __pycache__/
 coverage/
 dist/
 build/
+
+# Next.js generated files
+*.tsbuildinfo
