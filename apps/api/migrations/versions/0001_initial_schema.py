@@ -91,6 +91,7 @@ DDL = (
         CONSTRAINT fk_documents_tenant_case
             FOREIGN KEY (tenant_id, review_case_id)
             REFERENCES review_cases(tenant_id, id) ON DELETE CASCADE,
+        CONSTRAINT uq_documents_tenant_id UNIQUE (tenant_id, id),
         CONSTRAINT uq_documents_object_key UNIQUE (object_key),
         CONSTRAINT ck_documents_positive_size CHECK (size_bytes > 0),
         CONSTRAINT ck_documents_status CHECK (status IN (

@@ -66,5 +66,41 @@ def test_postgresql_schema_pgvector_and_tenant_constraints() -> None:
                             VALUES (:id, :tenant, :vendor, 'onboarding', CURRENT_DATE)"""),
                         {"id": uuid.uuid4(), "tenant": tenant_b, "vendor": vendor_id},
                     )
+
+            review_case_id, document_id = uuid.uuid4(), uuid.uuid4()
+            connection.execute(
+                text("""INSERT INTO review_cases
+                    (id, tenant_id, vendor_id, review_type, review_date)
+                    VALUES (:id, :tenant, :vendor, 'onboarding', CURRENT_DATE)"""),
+                {"id": review_case_id, "tenant": tenant_a, "vendor": vendor_id},
+            )
+            connection.execute(
+                text("""INSERT INTO documents
+                    (id, tenant_id, review_case_id, original_filename, object_key,
+                     mime_type, size_bytes, sha256)
+                    VALUES (:id, :tenant, :case_id, 'evidence.pdf', :object_key,
+                            'application/pdf', 1024, :sha256)"""),
+                {
+                    "id": document_id,
+                    "tenant": tenant_a,
+                    "case_id": review_case_id,
+                    "object_key": f"tenant-a/{document_id}.pdf",
+                    "sha256": "a" * 64,
+                },
+            )
+
+            with pytest.raises(IntegrityError):
+                with connection.begin_nested():
+                    connection.execute(
+                        text("""INSERT INTO processing_jobs
+                            (id, tenant_id, document_id, idempotency_key)
+                            VALUES (:id, :tenant, :document, :key)"""),
+                        {
+                            "id": uuid.uuid4(),
+                            "tenant": tenant_b,
+                            "document": document_id,
+                            "key": f"job-{uuid.uuid4()}",
+                        },
+                    )
     finally:
         engine.dispose()
