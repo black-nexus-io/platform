@@ -1,44 +1,651 @@
-export const dynamic = "force-dynamic";
+"use client";
 
-type ApiHealth = { status: string; service?: string };
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
-async function getApiHealth(): Promise<ApiHealth | null> {
-  const baseUrl = process.env.API_BASE_URL ?? "http://localhost:8000";
-  try {
-    const response = await fetch(new URL("/health/live", baseUrl), {
-      cache: "no-store",
-      signal: AbortSignal.timeout(1500),
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as ApiHealth;
-  } catch {
-    return null;
+type Vendor = {
+  id: string;
+  legal_name: string;
+  display_name: string | null;
+  category: string | null;
+  description: string | null;
+  status: string;
+  archived_at: string | null;
+};
+type ReviewCase = {
+  id: string;
+  vendor_id: string;
+  review_type: "onboarding" | "renewal";
+  status: string;
+  review_date: string;
+  review_reason: string | null;
+  business_owner: string | null;
+  service_scope: string | null;
+};
+type Notice = { kind: "success" | "error"; message: string };
+
+const states = [
+  "DRAFT",
+  "DOCUMENTS_UPLOADED",
+  "PROCESSING",
+  "READY_FOR_REVIEW",
+  "IN_REVIEW",
+  "APPROVED",
+  "REJECTED",
+  "DOSSIER_EXPORTED",
+];
+const nextStates: Record<string, string[]> = {
+  DRAFT: ["DOCUMENTS_UPLOADED"],
+  DOCUMENTS_UPLOADED: ["PROCESSING"],
+  PROCESSING: ["READY_FOR_REVIEW"],
+  READY_FOR_REVIEW: ["IN_REVIEW"],
+  IN_REVIEW: ["APPROVED", "REJECTED"],
+  APPROVED: ["DOSSIER_EXPORTED"],
+  REJECTED: [],
+  DOSSIER_EXPORTED: [],
+};
+
+export default function HomePage() {
+  const [apiUrl, setApiUrl] = useState(
+    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000",
+  );
+  const [tenantId, setTenantId] = useState(
+    process.env.NEXT_PUBLIC_TENANT_ID ?? "00000000-0000-4000-8000-000000000001",
+  );
+  const [userId, setUserId] = useState(
+    process.env.NEXT_PUBLIC_DEV_USER_ID ??
+      "00000000-0000-4000-8000-000000000002",
+  );
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [cases, setCases] = useState<ReviewCase[]>([]);
+  const [selectedVendor, setSelectedVendor] = useState("");
+  const [selectedCase, setSelectedCase] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [vendorForm, setVendorForm] = useState({
+    legal_name: "",
+    display_name: "",
+    category: "",
+    description: "",
+  });
+  const [caseForm, setCaseForm] = useState({
+    review_type: "onboarding",
+    review_date: new Date().toISOString().slice(0, 10),
+    review_reason: "",
+    business_owner: "",
+    service_scope: "",
+  });
+
+  const api = useCallback(
+    async (path: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set("Content-Type", "application/json");
+      if (tenantId) headers.set("X-Tenant-ID", tenantId);
+      if (userId) headers.set("X-Dev-User-ID", userId);
+      const response = await fetch(`${apiUrl.replace(/\/$/, "")}${path}`, {
+        ...init,
+        headers,
+        cache: "no-store",
+      });
+      const body =
+        response.status === 204
+          ? null
+          : await response.json().catch(() => null);
+      if (!response.ok)
+        throw new Error(body?.detail ?? `Request failed (${response.status})`);
+      return body;
+    },
+    [apiUrl, tenantId, userId],
+  );
+
+  const refresh = useCallback(async () => {
+    if (!tenantId || !userId) return;
+    const [vendorRows, caseRows] = await Promise.all([
+      api("/api/v1/vendors"),
+      api("/api/v1/review-cases"),
+    ]);
+    setVendors(vendorRows);
+    setCases(caseRows);
+  }, [api, tenantId, userId]);
+
+  useEffect(() => {
+    if (!tenantId || !userId) return;
+    refresh().catch((error: Error) =>
+      setNotice({ kind: "error", message: error.message }),
+    );
+  }, [refresh, tenantId, userId]);
+
+  const activeVendors = useMemo(
+    () => vendors.filter((vendor) => showArchived || !vendor.archived_at),
+    [vendors, showArchived],
+  );
+  const currentCase = cases.find((item) => item.id === selectedCase);
+  const selectedVendorRecord = vendors.find(
+    (item) => item.id === selectedVendor,
+  );
+  const vendorForCase = (id: string) =>
+    vendors.find((vendor) => vendor.id === id)?.legal_name ?? "Unknown vendor";
+
+  async function run(action: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      await action();
+      await refresh();
+      setNotice({ kind: "success", message: success });
+    } catch (error) {
+      setNotice({
+        kind: "error",
+        message: error instanceof Error ? error.message : "Unexpected error",
+      });
+    } finally {
+      setBusy(false);
+    }
   }
-}
 
-export default async function HomePage() {
-  const health = await getApiHealth();
+  async function createVendor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await run(async () => {
+      const created = await api("/api/v1/vendors", {
+        method: "POST",
+        body: JSON.stringify(vendorForm),
+      });
+      setSelectedVendor(created.id);
+      setVendorForm({
+        legal_name: "",
+        display_name: "",
+        category: "",
+        description: "",
+      });
+    }, "Vendor created.");
+  }
+
+  async function createCase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedVendor) return;
+    await run(async () => {
+      const created = await api("/api/v1/review-cases", {
+        method: "POST",
+        body: JSON.stringify({ ...caseForm, vendor_id: selectedVendor }),
+      });
+      setSelectedCase(created.id);
+    }, "Review case created.");
+  }
+
+  async function updateCaseState(state: string) {
+    if (!selectedCase) return;
+    await run(
+      () =>
+        api(`/api/v1/review-cases/${selectedCase}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: state }),
+        }),
+      `Review moved to ${state.replaceAll("_", " ")}.`,
+    );
+  }
+
+  async function archiveVendor(id: string) {
+    await run(
+      () => api(`/api/v1/vendors/${id}/archive`, { method: "POST" }),
+      "Vendor archived.",
+    );
+  }
+
   return (
-    <main className="shell">
+    <main className="workspace">
       <header className="topbar">
-        <span className="wordmark">BLACK NEXUS</span>
-        <span className="product-label">NEXUS AGENTS / DOSSIER ENGINE</span>
-      </header>
-      <section className="hero">
-        <p className="eyebrow">VENDOR REVIEW WORKSPACE</p>
-        <h1>Evidence before decisions.</h1>
-        <p className="intro">
-          A controlled workspace for onboarding and renewal reviews,
-          source-backed findings, and human-reviewed vendor dossiers.
-        </p>
-        <div className="status">
-          <span className={health ? "dot online" : "dot offline"} />
-          <span>API liveness: {health?.status ?? "not reachable"}</span>
+        <a className="brand" href="#">
+          <span className="brand-mark">N</span>
+          <span>BLACK NEXUS</span>
+        </a>
+        <div className="topbar-right">
+          <span className="product-tag">NEXUS DOSSIER ENGINE</span>
+          <span className="live-indicator">
+            <i /> WORKSPACE
+          </span>
         </div>
-        <p className="footnote">
-          MVP foundation · PostgreSQL-backed API · Onboarding + Renewal
-        </p>
+      </header>
+
+      <section className="page-heading">
+        <div>
+          <p className="eyebrow">VENDOR OPERATIONS / CONTROLLED REVIEW</p>
+          <h1>Vendor workspace</h1>
+          <p className="subtitle">
+            One place to manage vendor records, run onboarding and renewal
+            reviews, and move decisions through a traceable workflow.
+          </p>
+        </div>
+        <div className="heading-meta">
+          <span className="meta-label">ACTIVE RECORDS</span>
+          <strong>
+            {vendors
+              .filter((v) => !v.archived_at)
+              .length.toString()
+              .padStart(2, "0")}
+          </strong>
+        </div>
       </section>
+
+      <section className="connection-panel">
+        <div className="connection-title">
+          <span className="connection-dot" />
+          <div>
+            <strong>API connection</strong>
+            <small>Development identity · explicit tenant scope</small>
+          </div>
+        </div>
+        <label>
+          API URL
+          <input
+            value={apiUrl}
+            onChange={(e) => setApiUrl(e.target.value)}
+            placeholder="http://localhost:8000"
+          />
+        </label>
+        <label>
+          Tenant ID
+          <input
+            value={tenantId}
+            onChange={(e) => setTenantId(e.target.value)}
+            placeholder="Tenant UUID"
+          />
+        </label>
+        <label>
+          Development user ID
+          <input
+            value={userId}
+            onChange={(e) => setUserId(e.target.value)}
+            placeholder="User UUID"
+          />
+        </label>
+        <button
+          className="button button-secondary connect-button"
+          onClick={() =>
+            refresh()
+              .then(() =>
+                setNotice({
+                  kind: "success",
+                  message: "Connected to Vendor Review API.",
+                }),
+              )
+              .catch((e: Error) =>
+                setNotice({ kind: "error", message: e.message }),
+              )
+          }
+        >
+          Connect
+        </button>
+      </section>
+
+      {notice && (
+        <div className={`notice ${notice.kind}`} role="status">
+          {notice.message}
+        </div>
+      )}
+
+      <div className="stats-row">
+        <div className="stat-card">
+          <span>ALL VENDORS</span>
+          <strong>{vendors.length}</strong>
+          <small>Across this tenant</small>
+        </div>
+        <div className="stat-card">
+          <span>OPEN REVIEWS</span>
+          <strong>
+            {
+              cases.filter(
+                (item) =>
+                  !["APPROVED", "REJECTED", "DOSSIER_EXPORTED"].includes(
+                    item.status,
+                  ),
+              ).length
+            }
+          </strong>
+          <small>Awaiting a final outcome</small>
+        </div>
+        <div className="stat-card">
+          <span>COMPLETED</span>
+          <strong>
+            {
+              cases.filter((item) =>
+                ["APPROVED", "DOSSIER_EXPORTED"].includes(item.status),
+              ).length
+            }
+          </strong>
+          <small>Approved or exported</small>
+        </div>
+        <div className="stat-card">
+          <span>ARCHIVED</span>
+          <strong>{vendors.filter((item) => item.archived_at).length}</strong>
+          <small>Retained for audit history</small>
+        </div>
+      </div>
+
+      <div className="content-grid">
+        <section className="panel vendor-panel">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">01 / DIRECTORY</p>
+              <h2>Vendors</h2>
+            </div>
+            <label className="toggle">
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(e) => setShowArchived(e.target.checked)}
+              />{" "}
+              Show archived
+            </label>
+          </div>
+          <div className="vendor-list">
+            {activeVendors.length === 0 ? (
+              <div className="empty-state">
+                No vendors yet. Add the first vendor using the form.
+              </div>
+            ) : (
+              activeVendors.map((vendor) => (
+                <button
+                  key={vendor.id}
+                  className={`vendor-row ${selectedVendor === vendor.id ? "selected" : ""}`}
+                  onClick={() => setSelectedVendor(vendor.id)}
+                >
+                  <span className="vendor-avatar">
+                    {(vendor.display_name || vendor.legal_name)
+                      .slice(0, 1)
+                      .toUpperCase()}
+                  </span>
+                  <span className="vendor-copy">
+                    <strong>{vendor.display_name || vendor.legal_name}</strong>
+                    <small>
+                      {vendor.category || "Uncategorised"} · {vendor.legal_name}
+                    </small>
+                  </span>
+                  <span
+                    className={`status-pill ${vendor.archived_at ? "archived" : "active"}`}
+                  >
+                    {vendor.archived_at ? "Archived" : "Active"}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+          {selectedVendorRecord && !selectedVendorRecord.archived_at && (
+            <div className="vendor-actions">
+              <span>Selected: {selectedVendorRecord.legal_name}</span>
+              <button
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => archiveVendor(selectedVendorRecord.id)}
+              >
+                Archive vendor
+              </button>
+            </div>
+          )}
+          <form className="form-block" onSubmit={createVendor}>
+            <div className="form-title">
+              <h3>Add vendor</h3>
+              <span>New record</span>
+            </div>
+            <label>
+              Legal name
+              <input
+                required
+                value={vendorForm.legal_name}
+                onChange={(e) =>
+                  setVendorForm({ ...vendorForm, legal_name: e.target.value })
+                }
+                placeholder="e.g. Acme Services Ltd"
+              />
+            </label>
+            <div className="field-pair">
+              <label>
+                Display name
+                <input
+                  value={vendorForm.display_name}
+                  onChange={(e) =>
+                    setVendorForm({
+                      ...vendorForm,
+                      display_name: e.target.value,
+                    })
+                  }
+                  placeholder="Optional"
+                />
+              </label>
+              <label>
+                Category
+                <input
+                  value={vendorForm.category}
+                  onChange={(e) =>
+                    setVendorForm({ ...vendorForm, category: e.target.value })
+                  }
+                  placeholder="e.g. IT services"
+                />
+              </label>
+            </div>
+            <label>
+              Description
+              <textarea
+                rows={2}
+                value={vendorForm.description}
+                onChange={(e) =>
+                  setVendorForm({ ...vendorForm, description: e.target.value })
+                }
+                placeholder="Scope or short vendor summary"
+              />
+            </label>
+            <button
+              className="button button-primary"
+              disabled={busy || !tenantId || !userId}
+            >
+              Create vendor <span>↗</span>
+            </button>
+          </form>
+        </section>
+
+        <section className="panel review-panel">
+          <div className="panel-header">
+            <div>
+              <p className="eyebrow">02 / GOVERNANCE</p>
+              <h2>Review workflow</h2>
+            </div>
+            <span className="workflow-caption">ONBOARDING + RENEWAL</span>
+          </div>
+          <div className="case-layout">
+            <div className="case-list">
+              {cases.length === 0 ? (
+                <div className="empty-state">
+                  No review cases. Create a review for a selected vendor.
+                </div>
+              ) : (
+                cases.map((item) => (
+                  <button
+                    key={item.id}
+                    className={`case-row ${selectedCase === item.id ? "selected" : ""}`}
+                    onClick={() => setSelectedCase(item.id)}
+                  >
+                    <span className="case-type">
+                      {item.review_type === "onboarding" ? "ONB" : "REN"}
+                    </span>
+                    <span className="case-copy">
+                      <strong>{vendorForCase(item.vendor_id)}</strong>
+                      <small>
+                        {item.review_type} · {item.review_date}
+                      </small>
+                    </span>
+                    <span className="case-state">
+                      {item.status.replaceAll("_", " ")}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+            <div className="case-detail">
+              {currentCase ? (
+                <>
+                  <div className="detail-top">
+                    <div>
+                      <span className="eyebrow">SELECTED REVIEW</span>
+                      <h3>{vendorForCase(currentCase.vendor_id)}</h3>
+                    </div>
+                    <span className="status-pill review">
+                      {currentCase.status.replaceAll("_", " ")}
+                    </span>
+                  </div>
+                  <div className="workflow-track">
+                    {states.map((state, index) => (
+                      <div
+                        key={state}
+                        className={`track-step ${states.indexOf(currentCase.status) >= index ? "reached" : ""}`}
+                      >
+                        <i />
+                        <span>{state.replaceAll("_", " ")}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <dl className="detail-facts">
+                    <div>
+                      <dt>Review type</dt>
+                      <dd>{currentCase.review_type}</dd>
+                    </div>
+                    <div>
+                      <dt>Review date</dt>
+                      <dd>{currentCase.review_date}</dd>
+                    </div>
+                    <div>
+                      <dt>Business owner</dt>
+                      <dd>{currentCase.business_owner || "Not assigned"}</dd>
+                    </div>
+                    <div>
+                      <dt>Scope</dt>
+                      <dd>{currentCase.service_scope || "Not specified"}</dd>
+                    </div>
+                  </dl>
+                  <div className="transition-actions">
+                    <span>VALID NEXT ACTION</span>
+                    {(nextStates[currentCase.status] ?? []).length ? (
+                      nextStates[currentCase.status].map((state) => (
+                        <button
+                          key={state}
+                          className="button button-secondary"
+                          disabled={busy}
+                          onClick={() => updateCaseState(state)}
+                        >
+                          {state.replaceAll("_", " ")}
+                        </button>
+                      ))
+                    ) : (
+                      <small>No further transitions available.</small>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="empty-detail">
+                  <span className="detail-icon">↗</span>
+                  <h3>Select a review</h3>
+                  <p>
+                    Choose a case to inspect its status and available next
+                    actions.
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+          <form className="form-block case-form" onSubmit={createCase}>
+            <div className="form-title">
+              <h3>Start a review</h3>
+              <span>New case</span>
+            </div>
+            <label>
+              Vendor
+              <select
+                required
+                value={selectedVendor}
+                onChange={(e) => setSelectedVendor(e.target.value)}
+              >
+                <option value="">Select vendor</option>
+                {vendors
+                  .filter((v) => !v.archived_at)
+                  .map((vendor) => (
+                    <option key={vendor.id} value={vendor.id}>
+                      {vendor.display_name || vendor.legal_name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <div className="field-pair">
+              <label>
+                Review type
+                <select
+                  value={caseForm.review_type}
+                  onChange={(e) =>
+                    setCaseForm({ ...caseForm, review_type: e.target.value })
+                  }
+                >
+                  <option value="onboarding">Onboarding</option>
+                  <option value="renewal">Renewal</option>
+                </select>
+              </label>
+              <label>
+                Review date
+                <input
+                  type="date"
+                  required
+                  value={caseForm.review_date}
+                  onChange={(e) =>
+                    setCaseForm({ ...caseForm, review_date: e.target.value })
+                  }
+                />
+              </label>
+            </div>
+            <div className="field-pair">
+              <label>
+                Business owner
+                <input
+                  value={caseForm.business_owner}
+                  onChange={(e) =>
+                    setCaseForm({ ...caseForm, business_owner: e.target.value })
+                  }
+                  placeholder="Owner name"
+                />
+              </label>
+              <label>
+                Review reason
+                <input
+                  value={caseForm.review_reason}
+                  onChange={(e) =>
+                    setCaseForm({ ...caseForm, review_reason: e.target.value })
+                  }
+                  placeholder="Reason for review"
+                />
+              </label>
+            </div>
+            <label>
+              Service scope
+              <textarea
+                rows={2}
+                value={caseForm.service_scope}
+                onChange={(e) =>
+                  setCaseForm({ ...caseForm, service_scope: e.target.value })
+                }
+                placeholder="Services, systems, or data involved"
+              />
+            </label>
+            <button
+              className="button button-primary"
+              disabled={busy || !selectedVendor || !tenantId || !userId}
+            >
+              Create review case <span>↗</span>
+            </button>
+          </form>
+        </section>
+      </div>
+      <footer className="footer">
+        <span>BLACK NEXUS / NEXUS DOSSIER ENGINE</span>
+        <span>
+          Human decision authority · Evidence-led workflow · Tenant-scoped
+          records
+        </span>
+      </footer>
     </main>
   );
 }

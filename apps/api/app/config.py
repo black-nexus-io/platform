@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     database_url: str = Field(default="", validation_alias="DATABASE_URL")
     app_name: str = "Nexus Dossier Engine API"
     environment: str = Field(default="development", validation_alias="APP_ENV")
+    dev_auth_enabled: bool = Field(default=False, validation_alias="DEV_AUTH_ENABLED")
 
 
 @lru_cache
