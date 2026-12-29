@@ -67,7 +67,11 @@ jobs:
         if: failure()
         run: |
           docker compose -f infra/dev/docker-compose.yml ps --all
-          docker compose -f infra/dev/docker-compose.yml logs --no-color --tail=200 api postgres redis object-storage
+          docker compose -f infra/dev/docker-compose.yml logs --no-color --tail=200 web api postgres redis object-storage
+          web_id="$(docker compose -f infra/dev/docker-compose.yml ps -q web)"
+          if [ -n "$web_id" ]; then
+            docker inspect "$web_id" --format '{{json .State.Health}}' || true
+          fi
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
