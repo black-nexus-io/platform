@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useCallback, useMemo, useState } from "react";
 
 type Vendor = {
@@ -188,7 +189,14 @@ export default function HomePage() {
     <main className="workspace">
       <header className="topbar">
         <a className="brand" href="#">
-          <span className="brand-mark">N</span>
+          <Image
+            className="brand-mark"
+            src="/black-nexus-mark.svg"
+            alt="Black Nexus"
+            width={34}
+            height={34}
+            priority
+          />
           <span>BLACK NEXUS</span>
         </a>
         <div className="topbar-right">
