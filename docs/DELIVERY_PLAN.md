@@ -320,3 +320,19 @@ Local checks completed on the development machine:
 - ESLint, TypeScript, Prettier, and Next.js production build: passed.
 
 Acceptance remains incomplete. PostgreSQL integration tests and live Alembic migrations have not been run against a disposable PostgreSQL 16 + pgvector database because Docker Engine/Compose are unavailable on this machine. Backend checks have now also passed under the repository's supported Python 3.12.12; Alembic upgrade/downgrade SQL was generated successfully in offline mode only. The UI does not yet expose the vendor/review workflow, and trusted identity middleware must be configured before authenticated end-to-end use. Do not mark BN-M2-01 complete until the PostgreSQL integration job passes and the API can be exercised with a real verified identity.
+
+
+## Execution update ? 2026-12-30
+
+### M2 integration
+
+- `bn-m2-01-implementation` was fast-forward merged into `main` and pushed to `origin/main` at `bd5010f0bbbcc0f01bbe645590a2441e4417c284`. The merged history includes migrations `0001?0004`, vendor/review-case APIs, and the document workspace.
+- Local PostgreSQL 16.16 + pgvector migration state is `0004_dossier_workspace (head)`. The full PostgreSQL-enabled suite passed 27 tests at the M2 merge point.
+
+### BN-M3-01 ? Private object storage adapter
+
+- Added a storage protocol with an atomic local filesystem backend for development/test and an S3-compatible backend for MinIO, SeaweedFS, and AWS S3. Local storage is rejected outside development/test; production defaults to S3 and enables AES-256 server-side encryption unless explicitly configured.
+- Object keys are tenant-prefixed and validated against traversal and cross-tenant access. S3 objects carry tenant and SHA-256 metadata; local writes verify SHA-256 before atomic promotion. Downloads are tenant-scoped and the API rechecks downloaded bytes against the PostgreSQL SHA-256 value before returning them.
+- Docker Compose configures the API to use the private SeaweedFS S3 endpoint. CI now includes an S3 integration test for upload, checksum metadata, tenant isolation, download, and deletion.
+- Local validation: Ruff lint/format passed; mypy passed for 21 source/test files; 31 unit/PostgreSQL integration tests passed; one S3 integration test was skipped locally because the Windows host has no Docker/SeaweedFS runtime. CI is configured to run that S3 integration test against the Compose service.
+- Remaining before marking BN-M3-01 complete: run the updated GitHub Actions infrastructure integration job and verify the real SeaweedFS S3 upload/download test passes. No customer or production bucket has been used.

@@ -10,3 +10,4 @@ httpx>=0.28,<1
 python-multipart>=0.0.20,<1
 reportlab>=4.2,<5
 types-reportlab>=4.2,<6
+boto3>=1.35,<2

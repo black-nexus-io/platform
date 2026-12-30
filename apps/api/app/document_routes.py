@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Any
@@ -33,6 +32,7 @@ from app.models import (
     ProcessingJob,
     ReviewCase,
 )
+from app.storage import StorageError, create_storage_from_env
 
 router = APIRouter(prefix="/api/v1")
 TenantDep = Annotated[TenantAccess, Depends(get_tenant_access)]
@@ -153,12 +153,6 @@ def _ensure_checklist(db: Session, tenant_id: UUID, case_id: UUID) -> ChecklistT
             )
         db.flush()
     return template
-
-
-def _storage_root() -> Path:
-    root = Path(os.getenv("DOCUMENT_STORAGE_PATH", "var/private-documents")).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    return root
 
 
 @router.get("/review-cases/{case_id}/workspace")
@@ -309,13 +303,19 @@ async def upload_document(
     digest = sha256_digest(content)
     document_id = uuid4()
     object_key = f"{access.tenant_id}/{case_id}/{document_id}{suffix}"
-    target = (
-        _storage_root() / str(access.tenant_id) / str(case_id) / f"{document_id}{suffix}"
-    ).resolve()
-    if _storage_root() not in target.parents:
-        raise HTTPException(status_code=400, detail="Invalid storage target")
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(content)
+    try:
+        storage = create_storage_from_env()
+        storage.put(
+            tenant_id=access.tenant_id,
+            object_key=object_key,
+            content=content,
+            content_type=declared_type,
+            sha256=digest,
+        )
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=503, detail="Private document storage is unavailable"
+        ) from exc
     entity = Document(
         id=document_id,
         tenant_id=access.tenant_id,
@@ -362,7 +362,10 @@ async def upload_document(
         db.commit()
     except Exception:
         db.rollback()
-        target.unlink(missing_ok=True)
+        try:
+            storage.delete(tenant_id=access.tenant_id, object_key=object_key)
+        except StorageError:
+            pass
         raise
     return {
         "id": str(document_id),
@@ -382,15 +385,26 @@ def download_document(document_id: UUID, access: TenantDep, db: DbDep) -> Respon
     )
     if doc is None:
         raise HTTPException(status_code=404, detail="Document not found")
-    path = (_storage_root() / doc.object_key).resolve()
-    if _storage_root() not in path.parents or not path.is_file():
+    if not doc.object_key.startswith(f"{access.tenant_id}/"):
         raise HTTPException(status_code=404, detail="Stored document not found")
+    try:
+        storage = create_storage_from_env()
+        content = storage.get(tenant_id=access.tenant_id, object_key=doc.object_key)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Stored document not found") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=404, detail="Stored document not found") from exc
+    except StorageError as exc:
+        raise HTTPException(status_code=503, detail="Document storage is unavailable") from exc
+    if sha256_digest(content) != doc.sha256:
+        raise HTTPException(status_code=500, detail="Stored document integrity check failed")
     return Response(
-        path.read_bytes(),
+        content,
         media_type=doc.mime_type,
         headers={
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(doc.original_filename),
             "X-Content-Type-Options": "nosniff",
+            "X-Content-SHA256": doc.sha256,
         },
     )
 

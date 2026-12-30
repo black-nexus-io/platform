@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, text
 
 from app.auth import VerifiedPrincipal, get_verified_principal
 from app.main import app
+from app.storage import create_storage_from_env
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 pytestmark = pytest.mark.skipif(
@@ -23,6 +24,9 @@ def test_document_ingestion_tenant_isolation_and_human_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert DATABASE_URL is not None
+    monkeypatch.setenv("APP_ENV", "test")
+    use_s3 = bool(os.getenv("S3_ENDPOINT_URL"))
+    monkeypatch.setenv("DOCUMENT_STORAGE_DRIVER", "s3" if use_s3 else "local")
     monkeypatch.setenv("DOCUMENT_STORAGE_PATH", str(tmp_path / "private-documents"))
     engine = create_engine(DATABASE_URL)
     tenant_a, tenant_b = uuid.uuid4(), uuid.uuid4()
@@ -91,7 +95,27 @@ def test_document_ingestion_tenant_isolation_and_human_review(
                 / str(case_id)
                 / f"{document['id']}.pdf"
             )
-            assert stored.read_bytes() == pdf
+            if not use_s3:
+                assert stored.read_bytes() == pdf
+            downloaded = client.get(
+                f"/api/v1/documents/{document['id']}/download", headers=headers_a
+            )
+            assert downloaded.status_code == 200, downloaded.text
+            assert downloaded.content == pdf
+            assert downloaded.headers["x-content-type-options"] == "nosniff"
+            assert downloaded.headers["x-content-sha256"] == document["sha256"]
+            tampered = b"%PDF-1.7\\nTampered evidence\\n%%EOF"
+            create_storage_from_env().put(
+                tenant_id=tenant_a,
+                object_key=f"{tenant_a}/{case_id}/{document['id']}.pdf",
+                content=tampered,
+                content_type="application/pdf",
+                sha256=hashlib.sha256(tampered).hexdigest(),
+            )
+            integrity_check = client.get(
+                f"/api/v1/documents/{document['id']}/download", headers=headers_a
+            )
+            assert integrity_check.status_code == 500
 
             workspace = client.get(f"/api/v1/review-cases/{case_id}/workspace", headers=headers_a)
             assert workspace.status_code == 200, workspace.text
