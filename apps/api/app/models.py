@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -303,6 +304,7 @@ class DossierReport(Base):
         CheckConstraint(
             "status IN ('draft', 'in_review', 'approved')", name="ck_dossier_report_status"
         ),
+        Index("ix_dossier_reports_tenant_case", "tenant_id", "review_case_id"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
@@ -334,6 +336,25 @@ class DossierFinding(Base):
             ["documents.tenant_id", "documents.id"],
             name="fk_dossier_findings_tenant_document",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "source_block_id"],
+            ["document_text_blocks.tenant_id", "document_text_blocks.id"],
+            name="fk_findings_tenant_source_block",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "secondary_source_block_id"],
+            ["document_text_blocks.tenant_id", "document_text_blocks.id"],
+            name="fk_findings_tenant_secondary_block",
+        ),
+        CheckConstraint(
+            "finding_type IN ('vendor_fact', 'contradiction', 'missing_item', 'risk_signal')",
+            name="ck_finding_type",
+        ),
+        CheckConstraint("origin IN ('manual', 'model')", name="ck_finding_origin"),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+            name="ck_finding_confidence",
+        ),
         CheckConstraint(
             "severity IN ('low', 'medium', 'high', 'critical', 'informational')",
             name="ck_dossier_finding_severity",
@@ -342,6 +363,7 @@ class DossierFinding(Base):
             "review_status IN ('pending', 'approved', 'rejected')",
             name="ck_dossier_finding_review_status",
         ),
+        Index("ix_dossier_findings_tenant_report", "tenant_id", "report_id"),
     )
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
@@ -352,6 +374,42 @@ class DossierFinding(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     page_reference: Mapped[str | None] = mapped_column(String(100))
     source_excerpt: Mapped[str | None] = mapped_column(String(2000))
+    finding_type: Mapped[str] = mapped_column(String(30), nullable=False, default="risk_signal")
+    source_location: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument)
+    source_block_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    secondary_source_block_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    secondary_source_location: Mapped[dict[str, Any] | None] = mapped_column(JsonDocument)
+    secondary_source_excerpt: Mapped[str | None] = mapped_column(String(2000))
+    confidence: Mapped[float | None] = mapped_column(Numeric(4, 3))
+    origin: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
     review_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     reviewed_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DocumentTextBlock(Base):
+    """Immutable, tenant-scoped extracted text with a source locator."""
+
+    __tablename__ = "document_text_blocks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "document_id"],
+            ["documents.tenant_id", "documents.id"],
+            ondelete="CASCADE",
+            name="fk_text_blocks_tenant_document",
+        ),
+        UniqueConstraint(
+            "tenant_id", "document_id", "ordinal", name="uq_text_blocks_tenant_document_ordinal"
+        ),
+        UniqueConstraint("tenant_id", "id", name="uq_text_blocks_tenant_id"),
+        CheckConstraint("ordinal >= 0", name="ck_document_text_block_ordinal"),
+        Index("ix_text_blocks_tenant_document", "tenant_id", "document_id"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    document_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    text_content: Mapped[str] = mapped_column(Text, nullable=False)
+    source_location: Mapped[dict[str, Any]] = mapped_column(JsonDocument, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
