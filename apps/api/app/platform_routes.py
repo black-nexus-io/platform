@@ -17,8 +17,19 @@ from sqlalchemy.orm import Session
 
 from app.auth import TenantAccess, get_tenant_access, require_writer
 from app.db import get_db
+from app.metering import ensure_positive_balance, record_metered_usage
 
 router = APIRouter(prefix="/v1", tags=["NEXUS API"])
+
+MODEL_ALIASES = {
+    "Nexus 1 Pulse": "qwen2.5:3b",
+    "Nexus 1 Vector": "gemma3:4b",
+    "Nexus 1 Horizon": "llama3.1:8b",
+}
+
+
+def _resolve_model(model: str) -> str:
+    return MODEL_ALIASES.get(model, model)
 
 
 class ChatMessage(BaseModel):
@@ -46,22 +57,31 @@ class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
-def _record_usage(db: Session, access: TenantAccess, endpoint: str, model: str, input_tokens: int, output_tokens: int, duration_ms: int) -> None:
-    db.execute(text("""INSERT INTO nexus_usage_ledger (id, tenant_id, user_id, api_key_id, endpoint, model, input_tokens, output_tokens, duration_ms)
-        VALUES (:id, :tenant, :user, :key, :endpoint, :model, :input, :output, :duration)"""),
-        {"id": uuid.uuid4(), "tenant": access.tenant_id, "user": access.user_id, "key": access.api_key_id,
-         "endpoint": endpoint, "model": model, "input": input_tokens, "output": output_tokens, "duration": duration_ms})
-    db.commit()
+def _record_usage(
+    db: Session,
+    access: TenantAccess,
+    endpoint: str,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    duration_ms: int,
+) -> None:
+    record_metered_usage(db, access, endpoint, model, input_tokens, output_tokens, duration_ms)
 
 
 def _model_config() -> tuple[str, str, str]:
     import os
 
-    base_url = os.getenv("MODEL_GATEWAY_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-    model = os.getenv("MODEL_GATEWAY_MODEL", "qwen2.5:3b")
     provider = os.getenv("MODEL_GATEWAY_PROVIDER", "ollama").lower()
+    if provider == "openai-compatible":
+        base_url = os.getenv("MODEL_GATEWAY_URL", "http://127.0.0.1:8001").rstrip("/")
+    else:
+        base_url = os.getenv("MODEL_GATEWAY_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    model = os.getenv("NEXUS_DEFAULT_MODEL", "Nexus 1 Pulse")
     if provider not in {"ollama", "openai-compatible"}:
-        raise HTTPException(status_code=503, detail="Configured model provider is not enabled in this runtime")
+        raise HTTPException(
+            status_code=503, detail="Configured model provider is not enabled in this runtime"
+        )
     return base_url, model, provider
 
 
@@ -69,12 +89,19 @@ async def _ollama_chat(
     messages: list[dict[str, str]], model: str, temperature: float, max_tokens: int
 ) -> tuple[str, int, int]:
     base_url, _, provider = _model_config()
+    runtime_model = model if provider == "openai-compatible" else _resolve_model(model)
     try:
         async with httpx.AsyncClient(timeout=180.0) as client:
             if provider == "openai-compatible":
                 response = await client.post(
                     f"{base_url}/v1/chat/completions",
-                    json={"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens, "stream": False},
+                    json={
+                        "model": runtime_model,
+                        "messages": messages,
+                        "temperature": temperature,
+                        "max_tokens": max_tokens,
+                        "stream": False,
+                    },
                 )
                 response.raise_for_status()
                 data = response.json()
@@ -85,7 +112,13 @@ async def _ollama_chat(
             else:
                 response = await client.post(
                     f"{base_url}/api/chat",
-                    json={"model": model, "messages": messages, "stream": False, "keep_alive": "10m", "options": {"temperature": temperature, "num_predict": max_tokens}},
+                    json={
+                        "model": runtime_model,
+                        "messages": messages,
+                        "stream": False,
+                        "keep_alive": "10m",
+                        "options": {"temperature": temperature, "num_predict": max_tokens},
+                    },
                 )
                 response.raise_for_status()
                 data = response.json()
@@ -100,7 +133,9 @@ async def _ollama_chat(
 
 
 @router.get("/models")
-async def list_models(access: Annotated[TenantAccess, Depends(get_tenant_access)]) -> dict[str, Any]:
+async def list_models(
+    access: Annotated[TenantAccess, Depends(get_tenant_access)],
+) -> dict[str, Any]:
     base_url, default_model, provider = _model_config()
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
@@ -113,16 +148,30 @@ async def list_models(access: Annotated[TenantAccess, Depends(get_tenant_access)
     if provider == "openai-compatible":
         models = payload.get("data", [])
     else:
-        models = [{"id": item["name"], "object": "model", "owned_by": "black-nexus"} for item in payload.get("models", []) if isinstance(item, dict) and item.get("name")]
+        available = {
+            item.get("name")
+            for item in payload.get("models", [])
+            if isinstance(item, dict) and item.get("name")
+        }
+        models = [
+            {"id": brand, "object": "model", "owned_by": "black-nexus"}
+            for brand, local in MODEL_ALIASES.items()
+            if local in available
+        ]
     return {"object": "list", "data": models, "default": default_model}
 
 
 @router.post("/chat/completions")
-async def chat_completions(payload: ChatCompletionRequest, access: Annotated[TenantAccess, Depends(get_tenant_access)], db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
+async def chat_completions(
+    payload: ChatCompletionRequest,
+    access: Annotated[TenantAccess, Depends(get_tenant_access)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
     if payload.stream:
         raise HTTPException(status_code=501, detail="Streaming responses are not enabled yet")
     _, default_model, _ = _model_config()
     model = payload.model or default_model
+    ensure_positive_balance(db, access)
     started = time.perf_counter()
     content, prompt_tokens, completion_tokens = await _ollama_chat(
         [message.model_dump() for message in payload.messages],
@@ -130,7 +179,15 @@ async def chat_completions(payload: ChatCompletionRequest, access: Annotated[Ten
         payload.temperature,
         payload.max_tokens,
     )
-    _record_usage(db, access, "/v1/chat/completions", model, prompt_tokens, completion_tokens, int((time.perf_counter() - started) * 1000))
+    _record_usage(
+        db,
+        access,
+        "/v1/chat/completions",
+        model,
+        prompt_tokens,
+        completion_tokens,
+        int((time.perf_counter() - started) * 1000),
+    )
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -152,9 +209,14 @@ async def chat_completions(payload: ChatCompletionRequest, access: Annotated[Ten
 
 
 @router.post("/agents/run")
-async def run_agents(payload: AgentRunRequest, access: Annotated[TenantAccess, Depends(get_tenant_access)], db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
+async def run_agents(
+    payload: AgentRunRequest,
+    access: Annotated[TenantAccess, Depends(get_tenant_access)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
     _, default_model, _ = _model_config()
     model = payload.model or default_model
+    ensure_positive_balance(db, access)
     valid_roles = {"researcher", "analyst", "architect", "critic", "writer"}
     if any(agent not in valid_roles for agent in payload.agents):
         raise HTTPException(
@@ -190,7 +252,15 @@ async def run_agents(payload: AgentRunRequest, access: Annotated[TenantAccess, D
         total_output += output_count
         results.append({"agent": role, "output": output})
         context += f"\n\n[{role.upper()} OUTPUT]\n{output}"
-    _record_usage(db, access, "/v1/agents/run", model, total_input, total_output, int((time.perf_counter() - started) * 1000))
+    _record_usage(
+        db,
+        access,
+        "/v1/agents/run",
+        model,
+        total_input,
+        total_output,
+        int((time.perf_counter() - started) * 1000),
+    )
     return {
         "id": str(uuid.uuid4()),
         "status": "completed",
@@ -269,12 +339,38 @@ def revoke_api_key(
 
 
 @router.get("/usage")
-def get_usage(access: Annotated[TenantAccess, Depends(get_tenant_access)], db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
-    summary = db.execute(text("""SELECT COUNT(*) AS request_count, COALESCE(SUM(input_tokens),0) AS input_tokens,
+def get_usage(
+    access: Annotated[TenantAccess, Depends(get_tenant_access)],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    summary = (
+        db.execute(
+            text("""SELECT COUNT(*) AS request_count, COALESCE(SUM(input_tokens),0) AS input_tokens,
         COALESCE(SUM(output_tokens),0) AS output_tokens, COALESCE(SUM(input_tokens+output_tokens),0) AS total_tokens,
-        COALESCE(SUM(duration_ms),0) AS total_duration_ms FROM nexus_usage_ledger WHERE tenant_id=:tenant"""),
-        {"tenant": access.tenant_id}).mappings().one()
-    recent = db.execute(text("""SELECT id, endpoint, model, input_tokens, output_tokens, duration_ms, created_at
+        COALESCE(SUM(duration_ms),0) AS total_duration_ms, COALESCE(SUM(total_cost_usd),0) AS total_cost_usd FROM nexus_usage_ledger WHERE tenant_id=:tenant"""),
+            {"tenant": access.tenant_id},
+        )
+        .mappings()
+        .one()
+    )
+    recent = (
+        db.execute(
+            text("""SELECT id, endpoint, model, input_tokens, output_tokens, duration_ms, total_cost_usd, created_at
         FROM nexus_usage_ledger WHERE tenant_id=:tenant ORDER BY created_at DESC LIMIT 50"""),
-        {"tenant": access.tenant_id}).mappings().all()
-    return {"summary": dict(summary), "recent": [dict(row) for row in recent], "credit_status": "not_configured", "billing_enabled": False}
+            {"tenant": access.tenant_id},
+        )
+        .mappings()
+        .all()
+    )
+    balance = db.execute(
+        text(
+            "SELECT balance_credits FROM credit_balances WHERE tenant_id=:tenant AND user_id=:user"
+        ),
+        {"tenant": access.tenant_id, "user": access.user_id},
+    ).scalar_one_or_none()
+    return {
+        "summary": dict(summary),
+        "recent": [dict(row) for row in recent],
+        "balance_credits": int(balance or 0),
+        "billing_enabled": True,
+    }

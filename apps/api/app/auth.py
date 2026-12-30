@@ -32,7 +32,11 @@ class TenantAccess:
 def get_verified_principal(request: Request) -> VerifiedPrincipal:
     principal = getattr(request.state, "verified_principal", None)
     if not isinstance(principal, VerifiedPrincipal):
-        raise HTTPException(status_code=401, detail="A valid Bearer API key is required", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(
+            status_code=401,
+            detail="A valid Bearer session or API key is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return principal
 
 
@@ -43,19 +47,32 @@ def get_tenant_access(
     tenant_id: Annotated[UUID | None, Header(alias="X-Tenant-ID")] = None,
 ) -> TenantAccess:
     key_tenant = getattr(request.state, "api_key_tenant_id", None)
+    jwt_tenant = getattr(request.state, "jwt_tenant_id", None)
     key_id = getattr(request.state, "api_key_id", None)
-    effective_tenant = key_tenant or tenant_id
+    effective_tenant = key_tenant or jwt_tenant or tenant_id
     if effective_tenant is None or (key_tenant is not None and tenant_id not in (None, key_tenant)):
-        raise HTTPException(status_code=403, detail="API key is not authorized for the requested tenant")
+        raise HTTPException(
+            status_code=403, detail="Credential is not authorized for the requested tenant"
+        )
+    if jwt_tenant is not None and tenant_id not in (None, jwt_tenant):
+        raise HTTPException(
+            status_code=403, detail="Session is not authorized for the requested tenant"
+        )
     role = db.scalar(
         select(TenantMembership.role)
         .join(User, User.id == TenantMembership.user_id)
-        .where(TenantMembership.tenant_id == effective_tenant, TenantMembership.user_id == principal.user_id,
-               TenantMembership.is_active.is_(True), User.is_active.is_(True))
+        .where(
+            TenantMembership.tenant_id == effective_tenant,
+            TenantMembership.user_id == principal.user_id,
+            TenantMembership.is_active.is_(True),
+            User.is_active.is_(True),
+        )
     )
     if role is None:
         raise HTTPException(status_code=403, detail="No active membership for this tenant")
-    return TenantAccess(tenant_id=effective_tenant, user_id=principal.user_id, role=role, api_key_id=key_id)
+    return TenantAccess(
+        tenant_id=effective_tenant, user_id=principal.user_id, role=role, api_key_id=key_id
+    )
 
 
 def require_writer(access: TenantAccess) -> None:

@@ -27,12 +27,22 @@ def test_postgresql_core_schema_and_pgvector() -> None:
                     text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
                 ).scalars()
             )
-            assert {"tenants", "users", "tenant_memberships", "nexus_api_keys", "alembic_version"}.issubset(tables)
+            assert {
+                "tenants",
+                "users",
+                "tenant_memberships",
+                "nexus_api_keys",
+                "alembic_version",
+            }.issubset(tables)
             columns = set(
                 connection.execute(
-                    text("SELECT column_name FROM information_schema.columns WHERE table_name='nexus_api_keys'")
+                    text(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name='nexus_api_keys'"
+                    )
                 ).scalars()
             )
-            assert {"id", "tenant_id", "user_id", "key_prefix", "key_hash", "revoked_at"}.issubset(columns)
+            assert {"id", "tenant_id", "user_id", "key_prefix", "key_hash", "revoked_at"}.issubset(
+                columns
+            )
     finally:
         engine.dispose()

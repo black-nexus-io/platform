@@ -3,11 +3,14 @@
 import os
 import uuid
 
-from sqlalchemy import select
+from dotenv import load_dotenv
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.db import get_engine
 from app.models import Tenant, TenantMembership, User
+
+load_dotenv(override=True)
 
 
 def seed_dev_identity() -> None:
@@ -23,7 +26,9 @@ def seed_dev_identity() -> None:
             db.add(Tenant(id=tenant_id, name="BLACK NEXUS Local", slug="black-nexus-local"))
         user = db.get(User, user_id)
         if user is None:
-            db.add(User(id=user_id, email="local-user@blacknexus.test", display_name="Local Developer"))
+            db.add(
+                User(id=user_id, email="local-user@blacknexus.test", display_name="Local Developer")
+            )
         db.flush()
         membership = db.scalar(
             select(TenantMembership).where(
@@ -32,7 +37,17 @@ def seed_dev_identity() -> None:
             )
         )
         if membership is None:
-            db.add(TenantMembership(tenant_id=tenant_id, user_id=user_id, role="owner", is_active=True))
+            db.add(
+                TenantMembership(tenant_id=tenant_id, user_id=user_id, role="owner", is_active=True)
+            )
+        db.flush()
+        trial = int(os.getenv("TRIAL_CREDITS", "10000"))
+        db.execute(
+            text("""INSERT INTO credit_balances(tenant_id,user_id,balance_credits)
+                VALUES (:tenant,:user,:credits)
+                ON CONFLICT (tenant_id,user_id) DO NOTHING"""),
+            {"tenant": tenant_id, "user": user_id, "credits": trial},
+        )
         db.commit()
 
 
