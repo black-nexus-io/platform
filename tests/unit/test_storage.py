@@ -116,3 +116,13 @@ def test_storage_factory_disables_local_driver_in_production(
     monkeypatch.setenv("DOCUMENT_STORAGE_PATH", str(tmp_path))
     with pytest.raises(StorageError, match="disabled"):
         create_storage_from_env()
+
+
+def test_local_driver_is_rejected_in_production(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DOCUMENT_STORAGE_DRIVER", "local")
+    monkeypatch.setenv("DOCUMENT_STORAGE_PATH", str(tmp_path))
+    with pytest.raises(StorageError, match="disabled"):
+        create_storage_from_env()
