@@ -174,6 +174,10 @@ def test_document_ingestion_tenant_isolation_and_human_review(
                     {"a": tenant_a, "b": tenant_b},
                 )
                 connection.execute(
+                    text("DELETE FROM dossier_findings WHERE tenant_id IN (:a, :b)"),
+                    {"a": tenant_a, "b": tenant_b},
+                )
+                connection.execute(
                     text("DELETE FROM review_cases WHERE tenant_id = :tenant"), {"tenant": tenant_a}
                 )
                 connection.execute(
