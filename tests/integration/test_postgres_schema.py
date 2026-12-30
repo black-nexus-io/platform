@@ -40,6 +40,8 @@ def test_postgresql_schema_pgvector_and_tenant_constraints() -> None:
                 "checklist_templates",
                 "checklist_items",
                 "audit_events",
+                "dossier_reports",
+                "dossier_findings",
                 "alembic_version",
             }.issubset(tables)
 
@@ -100,6 +102,27 @@ def test_postgresql_schema_pgvector_and_tenant_constraints() -> None:
                             "tenant": tenant_b,
                             "document": document_id,
                             "key": f"job-{uuid.uuid4()}",
+                        },
+                    )
+
+            report_id = uuid.uuid4()
+            connection.execute(
+                text("""INSERT INTO dossier_reports
+                    (id, tenant_id, review_case_id, version, executive_summary)
+                    VALUES (:id, :tenant, :case_id, 1, 'Tenant A report')"""),
+                {"id": report_id, "tenant": tenant_a, "case_id": review_case_id},
+            )
+
+            with pytest.raises(IntegrityError):
+                with connection.begin_nested():
+                    connection.execute(
+                        text("""INSERT INTO dossier_findings
+                            (id, tenant_id, report_id, title, severity, description)
+                            VALUES (:id, :tenant, :report, 'Cross-tenant finding', 'low', 'Must fail')"""),
+                        {
+                            "id": uuid.uuid4(),
+                            "tenant": tenant_b,
+                            "report": report_id,
                         },
                     )
     finally:

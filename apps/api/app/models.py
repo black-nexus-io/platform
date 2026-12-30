@@ -295,6 +295,7 @@ class DossierReport(Base):
             ondelete="CASCADE",
             name="fk_dossier_reports_tenant_case",
         ),
+        UniqueConstraint("tenant_id", "id", name="uq_dossier_reports_tenant_id"),
         UniqueConstraint(
             "tenant_id", "review_case_id", "version", name="uq_dossier_report_version"
         ),

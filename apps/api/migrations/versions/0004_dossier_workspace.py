@@ -24,6 +24,7 @@ def upgrade() -> None:
         CONSTRAINT fk_dossier_reports_tenant_case
             FOREIGN KEY (tenant_id, review_case_id)
             REFERENCES review_cases(tenant_id, id) ON DELETE CASCADE,
+        CONSTRAINT uq_dossier_reports_tenant_id UNIQUE (tenant_id, id),
         CONSTRAINT uq_dossier_report_version UNIQUE (tenant_id, review_case_id, version),
         CONSTRAINT ck_dossier_report_version CHECK (version > 0),
         CONSTRAINT ck_dossier_report_status CHECK (status IN ('draft', 'in_review', 'approved'))
