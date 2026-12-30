@@ -22,6 +22,7 @@ from app.auth_routes import router as auth_router
 from app.billing_routes import router as billing_router
 from app.db import get_engine
 from app.platform_routes import router as platform_router
+from app.workspace_routes import router as workspace_router
 
 load_dotenv(override=True)
 
@@ -171,6 +172,7 @@ async def authenticate_request(
 app.include_router(auth_router)
 app.include_router(billing_router)
 app.include_router(platform_router)
+app.include_router(workspace_router)
 
 
 @app.get("/health/live", tags=["health"])

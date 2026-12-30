@@ -30,15 +30,15 @@ Next.js 15 + TypeScript · Python 3.12 + FastAPI · PostgreSQL 16 + pgvector · 
 
 ## NEXUS API endpoints
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /v1/models` | List locally available models |
-| `POST /v1/chat/completions` | OpenAI-compatible non-streaming chat |
-| `POST /v1/agents/run` | Run a bounded specialist-agent team |
-| `POST /v1/keys` | Create a tenant-scoped API key |
-| `GET /v1/keys` | List owned API keys |
-| `DELETE /v1/keys/{id}` | Revoke a key |
-| `GET /v1/usage` | Tenant usage summary and recent activity |
+| Endpoint                    | Purpose                                  |
+| --------------------------- | ---------------------------------------- |
+| `GET /v1/models`            | List locally available models            |
+| `POST /v1/chat/completions` | OpenAI-compatible non-streaming chat     |
+| `POST /v1/agents/run`       | Run a bounded specialist-agent team      |
+| `POST /v1/keys`             | Create a tenant-scoped API key           |
+| `GET /v1/keys`              | List owned API keys                      |
+| `DELETE /v1/keys/{id}`      | Revoke a key                             |
+| `GET /v1/usage`             | Tenant usage summary and recent activity |
 
 Inference endpoints accept `Authorization: Bearer nx_...`. Only the SHA-256 hash is stored; plaintext is returned once at key creation. Keys are tenant-bound, checked for revocation and update `last_used_at` on use. Inference usage records include tenant, user, key, endpoint, model, input/output tokens and duration. The Studio Usage view refreshes every 15 seconds while open.
 

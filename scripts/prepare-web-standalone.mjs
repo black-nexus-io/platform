@@ -15,4 +15,6 @@ const publicTarget = path.join(standaloneRoot, "public");
 await rm(publicTarget, { recursive: true, force: true });
 await cp(publicSource, publicTarget, { recursive: true });
 
-console.log("Prepared standalone web output: static assets and public files copied.");
+console.log(
+    "Prepared standalone web output: static assets and public files copied.",
+);
