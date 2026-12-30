@@ -13,6 +13,7 @@ from app.auth import VerifiedPrincipal
 from app.config import get_settings
 from app.db import get_engine
 from app.document_routes import router as document_router
+from app.processing_routes import router as processing_router
 from app.routes import router as vendor_review_router
 
 app = FastAPI(
@@ -54,6 +55,7 @@ async def local_development_identity(
 
 app.include_router(vendor_review_router)
 app.include_router(document_router)
+app.include_router(processing_router)
 
 
 @app.get("/health/live", tags=["health"])

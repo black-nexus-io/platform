@@ -250,6 +250,12 @@ def get_workspace(case_id: UUID, access: TenantDep, db: DbDep) -> dict[str, Any]
                 "document_id": str(f.document_id) if f.document_id else None,
                 "page_reference": f.page_reference,
                 "source_excerpt": f.source_excerpt,
+                "finding_type": f.finding_type,
+                "source_location": f.source_location,
+                "secondary_source_location": f.secondary_source_location,
+                "secondary_source_excerpt": f.secondary_source_excerpt,
+                "confidence": float(f.confidence) if f.confidence is not None else None,
+                "origin": f.origin,
                 "review_status": f.review_status,
             }
             for f in findings
