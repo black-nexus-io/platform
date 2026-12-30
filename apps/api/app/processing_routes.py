@@ -29,8 +29,19 @@ async def process_document_endpoint(
         return await process_document(db, tenant_id=access.tenant_id, document_id=document_id)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail="Document or review case not found") from exc
+    except httpx.HTTPStatusError as exc:
+        gateway_detail = exc.response.text[:400]
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"Local model gateway returned HTTP {exc.response.status_code}: {gateway_detail}"
+            ),
+        ) from exc
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="Local model gateway is unavailable") from exc
+        raise HTTPException(
+            status_code=503,
+            detail=f"Local model gateway connection failed: {type(exc).__name__}",
+        ) from exc
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

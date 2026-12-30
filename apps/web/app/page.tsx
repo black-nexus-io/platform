@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import DossierStudio from "./DossierStudio";
-import { FormEvent, useCallback, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 type Vendor = {
   id: string;
@@ -107,13 +107,32 @@ export default function HomePage() {
 
   const refresh = useCallback(async () => {
     if (!tenantId || !userId) return;
-    const [vendorRows, caseRows] = await Promise.all([
+    const [vendorRows, caseRows] = (await Promise.all([
       api("/api/v1/vendors"),
       api("/api/v1/review-cases"),
-    ]);
+    ])) as [Vendor[], ReviewCase[]];
     setVendors(vendorRows);
     setCases(caseRows);
+    const acme = vendorRows.find(
+      (vendor) => vendor.legal_name === "Acme Cloud Services Ltd.",
+    );
+    setSelectedVendor(
+      (current) => current || acme?.id || vendorRows[0]?.id || "",
+    );
+    setSelectedCase(
+      (current) =>
+        current ||
+        caseRows.find((item) => item.vendor_id === acme?.id)?.id ||
+        caseRows[0]?.id ||
+        "",
+    );
   }, [api, tenantId, userId]);
+
+  useEffect(() => {
+    void refresh()
+      .then(() => setSystemOnline(true))
+      .catch(() => setSystemOnline(false));
+  }, [refresh]);
 
   const activeVendors = useMemo(
     () => vendors.filter((vendor) => showArchived || !vendor.archived_at),

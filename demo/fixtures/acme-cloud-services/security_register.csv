@@ -1,0 +1,5 @@
+record_type,reference,description,status,effective_date,annual_fee,expiry_date
+commercial_amendment,ACS-HOST-2026-04,Same 2026 annual cloud hosting agreement; effective date 1 March 2026; annual recurring service fee EUR 30,000 excluding VAT,Executed,2026-03-01,30000,
+cyber_insurance,CI-2026-7781,Cyber liability insurance limit EUR 5,000,000,Active,2026-01-01,,2026-12-31
+security_assurance,SOC2-TYPE-II-2026,SOC 2 Type II report covering 1 January to 31 December 2025,Available,2026-01-01,,
+security_assurance,ISO27001,ISO 27001 certification,Not certified; certification audit planned for Q3 2027,,,

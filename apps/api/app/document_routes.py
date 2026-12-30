@@ -27,6 +27,7 @@ from app.models import (
     ChecklistItem,
     ChecklistTemplate,
     Document,
+    DocumentTextBlock,
     DossierFinding,
     DossierReport,
     ProcessingJob,
@@ -196,6 +197,30 @@ def get_workspace(case_id: UUID, access: TenantDep, db: DbDep) -> dict[str, Any]
             )
         )
     )
+    source_block_ids = {
+        block_id
+        for finding in findings
+        for block_id in (finding.source_block_id, finding.secondary_source_block_id)
+        if block_id is not None
+    }
+    source_blocks = (
+        list(
+            db.scalars(
+                select(DocumentTextBlock).where(
+                    DocumentTextBlock.tenant_id == access.tenant_id,
+                    DocumentTextBlock.id.in_(source_block_ids),
+                )
+            )
+        )
+        if source_block_ids
+        else []
+    )
+    document_by_id = {document.id: document for document in docs}
+    source_filename_by_block = {
+        block.id: document_by_id[block.document_id].original_filename
+        for block in source_blocks
+        if block.document_id in document_by_id
+    }
     return {
         "case_id": str(case.id),
         "checklist": [
@@ -250,6 +275,16 @@ def get_workspace(case_id: UUID, access: TenantDep, db: DbDep) -> dict[str, Any]
                 "document_id": str(f.document_id) if f.document_id else None,
                 "page_reference": f.page_reference,
                 "source_excerpt": f.source_excerpt,
+                "source_filename": (
+                    source_filename_by_block.get(f.source_block_id)
+                    if f.source_block_id is not None
+                    else None
+                ),
+                "secondary_source_filename": (
+                    source_filename_by_block.get(f.secondary_source_block_id)
+                    if f.secondary_source_block_id is not None
+                    else None
+                ),
                 "finding_type": f.finding_type,
                 "source_location": f.source_location,
                 "secondary_source_location": f.secondary_source_location,
@@ -596,7 +631,7 @@ def export_dossier(case_id: UUID, access: TenantDep, db: DbDep) -> Response:
         Paragraph("VENDOR DUE DILIGENCE / CONTROLLED DOSSIER", styles["Heading3"]),
         Spacer(1, 16),
         Paragraph("Vendor Dossier", styles["Heading1"]),
-        Paragraph(f"Report version {report.version} Â· Case {case_id}", styles["Normal"]),
+        Paragraph(f"Report version {report.version} · Case {case_id}", styles["Normal"]),
         Spacer(1, 14),
         Paragraph("Executive summary", styles["Heading2"]),
         Paragraph(escape(report.executive_summary).replace("\\n", "<br/>"), styles["BodyText"]),

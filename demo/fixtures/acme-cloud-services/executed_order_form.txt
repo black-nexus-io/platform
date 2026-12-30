@@ -1,0 +1,18 @@
+ACME CLOUD SERVICES LTD. - EXECUTED ORDER FORM
+Agreement reference: ACS-HOST-2026-04
+Document reference: ACS-ORDER-01
+Signed: 20 January 2026
+
+1. Commercial terms
+This order form relates to the 2026 annual cloud hosting agreement between Acme Cloud Services Ltd. and the customer.
+Effective date: 1 February 2026.
+Initial term: 12 months.
+Annual recurring service fee: EUR 24,000 excluding VAT.
+
+2. Data protection and service levels
+The Data Processing Agreement (DPA) was executed by both parties on 15 January 2026.
+The service level commitment is 99.95% monthly platform availability.
+Critical incidents receive 24/7 response with a 30-minute acknowledgement target.
+
+3. Authorisation
+This order form is marked as executed by both contracting parties.

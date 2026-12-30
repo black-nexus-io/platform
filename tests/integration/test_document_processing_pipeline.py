@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from services.worker import pipeline
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -292,4 +292,26 @@ def test_case_processing_persists_only_verifiable_findings(
                 == 4
             )
     finally:
+        with Session(engine) as cleanup:
+            cleanup.execute(delete(DossierFinding).where(DossierFinding.tenant_id == tenant_id))
+            cleanup.execute(delete(DossierReport).where(DossierReport.tenant_id == tenant_id))
+            cleanup.execute(delete(ProcessingJob).where(ProcessingJob.tenant_id == tenant_id))
+            cleanup.execute(
+                delete(DocumentTextBlock).where(DocumentTextBlock.tenant_id == tenant_id)
+            )
+            cleanup.execute(delete(Document).where(Document.tenant_id == tenant_id))
+            cleanup.execute(
+                delete(ChecklistItem).where(
+                    ChecklistItem.template_id.in_(
+                        select(ChecklistTemplate.id).where(ChecklistTemplate.tenant_id == tenant_id)
+                    )
+                )
+            )
+            cleanup.execute(
+                delete(ChecklistTemplate).where(ChecklistTemplate.tenant_id == tenant_id)
+            )
+            cleanup.execute(delete(ReviewCase).where(ReviewCase.tenant_id == tenant_id))
+            cleanup.execute(delete(Vendor).where(Vendor.tenant_id == tenant_id))
+            cleanup.execute(delete(Tenant).where(Tenant.id == tenant_id))
+            cleanup.commit()
         engine.dispose()

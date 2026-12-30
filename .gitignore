@@ -16,3 +16,6 @@ build/
 
 # Next.js generated files
 *.tsbuildinfo
+
+# Local runtime data and private documents
+var/

@@ -769,6 +769,47 @@ textarea::placeholder {
     }
 }
 
+/* BN-M4-01 — local inference and evidence review */
+.processing-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin: 14px 0;
+    padding: 13px;
+    border: 1px solid #3a3835;
+    background: #141414;
+}
+.processing-panel small,
+.processing-panel p,
+.finding-origin {
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.6;
+}
+.processing-panel p {
+    margin: 0;
+    color: var(--text);
+}
+.finding-source {
+    display: block;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}
+.evidence-quote {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border-left: 2px solid var(--accent);
+    background: #191817;
+    color: #e3ddd4;
+    font-size: 11px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+.finding-origin {
+    display: block;
+    margin-top: 7px;
+    letter-spacing: 0.05em;
+}
 /* BN-M2-02 — evidence-first dossier workspace */
 .dossier-studio {
     margin-top: 28px;
@@ -1049,4 +1090,23 @@ textarea::placeholder {
         align-items: flex-start;
         flex-direction: column;
     }
+}
+
+.manual-finding-trigger {
+    width: 100%;
+    margin-bottom: 12px;
+}
+.manual-finding-modal {
+    width: min(480px, 100%);
+}
+.manual-finding-modal .finding-create {
+    border: 0;
+    padding: 0;
+    background: transparent;
+}
+.manual-finding-modal .finding-create input,
+.manual-finding-modal .finding-create textarea,
+.manual-finding-modal .finding-create select {
+    padding: 11px 12px;
+    font-size: 12px;
 }
