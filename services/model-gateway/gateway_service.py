@@ -1,44 +1,82 @@
-"""Private HTTP facade for the self-hosted model gateway."""
+"""Private OpenAI-compatible facade for the self-hosted Ollama runtime."""
 
 from __future__ import annotations
 
+import os
+import time
+import uuid
 from typing import Any
 
 import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from services.model_gateway.gateway import AnalysisResult, LocalModelGateway
 
-app = FastAPI(title="Black Nexus Internal Model Gateway", docs_url=None, redoc_url=None)
+app = FastAPI(title="BLACK NEXUS Internal Model Gateway", docs_url=None, redoc_url=None)
 
 
-class AnalysisRequest(BaseModel):
-    vendor: dict[str, Any] = Field(default_factory=dict)
-    checklist: list[dict[str, Any]] = Field(default_factory=list, max_length=200)
-    blocks: list[dict[str, str]] = Field(default_factory=list, max_length=2000)
+class Message(BaseModel):
+    role: str = Field(pattern="^(system|user|assistant)$")
+    content: str = Field(min_length=1, max_length=100_000)
+
+
+class ChatRequest(BaseModel):
+    model: str | None = None
+    messages: list[Message] = Field(min_length=1, max_length=100)
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    max_tokens: int = Field(default=2048, ge=1, le=8192)
+    stream: bool = False
+
+
+def _config() -> tuple[str, str]:
+    base = os.getenv("MODEL_GATEWAY_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
+    model = os.getenv("MODEL_GATEWAY_MODEL", "qwen2.5:3b")
+    return base, model
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ready", "provider": LocalModelGateway().provider}
-
-
-@app.post("/v1/analyze", response_model=AnalysisResult)
-async def analyze(payload: AnalysisRequest) -> AnalysisResult:
-    total_chars = sum(len(block.get("text", "")) for block in payload.blocks)
-    if total_chars > 500_000:
-        raise HTTPException(
-            status_code=413, detail="Evidence exceeds the model gateway context limit"
-        )
+async def health() -> dict[str, str]:
+    base, _ = _config()
     try:
-        return await LocalModelGateway().analyze(
-            vendor=payload.vendor, checklist=payload.checklist, blocks=payload.blocks
-        )
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.get(f"{base}/api/tags")
+            response.raise_for_status()
     except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=503, detail="Configured self-hosted model is unavailable"
-        ) from exc
-    except RuntimeError as exc:
-        raise HTTPException(
-            status_code=502, detail="Model returned invalid structured output"
-        ) from exc
+        raise HTTPException(status_code=503, detail="Self-hosted model runtime unavailable") from exc
+    return {"status": "ready", "provider": "ollama"}
+
+
+@app.get("/v1/models")
+async def models() -> dict[str, Any]:
+    base, default = _config()
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(f"{base}/api/tags")
+            response.raise_for_status()
+        items = response.json().get("models", [])
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Self-hosted model runtime unavailable") from exc
+    return {"object": "list", "default": default, "data": [{"id": item["name"], "object": "model", "owned_by": "black-nexus"} for item in items if isinstance(item, dict) and item.get("name")]}
+
+
+@app.post("/v1/chat/completions")
+async def chat(payload: ChatRequest) -> dict[str, Any]:
+    if payload.stream:
+        raise HTTPException(status_code=501, detail="Streaming is not enabled in the local gateway")
+    base, default = _config()
+    model = payload.model or default
+    try:
+        async with httpx.AsyncClient(timeout=180) as client:
+            response = await client.post(
+                f"{base}/api/chat",
+                json={"model": model, "messages": [item.model_dump() for item in payload.messages], "stream": False, "keep_alive": "10m", "options": {"temperature": payload.temperature, "num_predict": payload.max_tokens}},
+            )
+            response.raise_for_status()
+        data = response.json()
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Self-hosted model runtime unavailable") from exc
+    content = data.get("message", {}).get("content")
+    if not isinstance(content, str):
+        raise HTTPException(status_code=502, detail="Model returned an invalid response")
+    prompt_tokens = int(data.get("prompt_eval_count", 0))
+    completion_tokens = int(data.get("eval_count", 0))
+    return {"id": f"chatcmpl-{uuid.uuid4().hex}", "object": "chat.completion", "created": int(time.time()), "model": model, "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}], "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": prompt_tokens + completion_tokens}}

@@ -71,12 +71,3 @@ def require_writer(access: TenantAccess) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Tenant membership is read-only",
         )
-
-
-def require_reviewer(access: TenantAccess) -> None:
-    """Limit final vendor dispositions to designated tenant reviewers."""
-    if access.role != "reviewer":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only tenant reviewers may approve or reject review cases",
-        )

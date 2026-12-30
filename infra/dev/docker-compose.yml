@@ -1,4 +1,4 @@
-name: black-nexus-nde
+name: black-nexus-core
 
 services:
   postgres:
@@ -55,10 +55,9 @@ services:
       dockerfile: services/model-gateway/Dockerfile
     restart: unless-stopped
     environment:
-      MODEL_GATEWAY_PROVIDER: ${MODEL_GATEWAY_PROVIDER:-ollama}
+      MODEL_GATEWAY_PROVIDER: ollama
       MODEL_GATEWAY_BASE_URL: ${MODEL_GATEWAY_BASE_URL:-http://host.docker.internal:11434}
-      MODEL_GATEWAY_MODEL: ${MODEL_GATEWAY_MODEL:-qwen2.5:7b-instruct}
-      MODEL_GATEWAY_API_KEY: ${MODEL_GATEWAY_API_KEY:-}
+      MODEL_GATEWAY_MODEL: ${MODEL_GATEWAY_MODEL:-qwen2.5:3b}
     ports:
       - "127.0.0.1:${MODEL_GATEWAY_PORT:-8001}:8001"
     healthcheck:
@@ -77,8 +76,12 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-local-dev-only}@postgres:5432/${POSTGRES_DB:-nexus}
       APP_ENV: development
       DEV_AUTH_ENABLED: "true"
-      MODEL_GATEWAY_URL: http://model-gateway:8001
-      DOCUMENT_STORAGE_DRIVER: s3
+      DEV_TENANT_ID: 00000000-0000-4000-8000-000000000001
+      DEV_USER_ID: 00000000-0000-4000-8000-000000000002
+      MODEL_GATEWAY_PROVIDER: openai-compatible
+      MODEL_GATEWAY_BASE_URL: http://model-gateway:8001
+      MODEL_GATEWAY_MODEL: ${MODEL_GATEWAY_MODEL:-qwen2.5:3b}
+      DOCUMENT_STORAGE_DRIVER: local
       S3_ENDPOINT_URL: http://object-storage:8333
       S3_REGION: us-east-1
       S3_BUCKET: ${S3_BUCKET:-nexus-documents}
@@ -90,7 +93,7 @@ services:
       [
         "sh",
         "-c",
-        "alembic upgrade head && python -m app.seed_demo && uvicorn app.main:app --host 0.0.0.0 --port 8000",
+        "alembic upgrade head && python -m app.seed_dev_identity && uvicorn app.main:app --host 0.0.0.0 --port 8000",
       ]
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -119,9 +122,10 @@ services:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_PORT:-8000}
     restart: unless-stopped
     environment:
-      API_BASE_URL: http://api:8000
       HOSTNAME: 0.0.0.0
       NODE_ENV: production
     ports:
@@ -145,8 +149,11 @@ services:
 
 volumes:
   postgres_data:
+    name: black-nexus-nde_postgres_data
   redis_data:
+    name: black-nexus-nde_redis_data
   object_storage_data:
+    name: black-nexus-nde_object_storage_data
 
 networks:
   nde:

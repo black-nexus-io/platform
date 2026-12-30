@@ -1,1 +1,1 @@
-"""Nexus Dossier Engine API application."""
+"""BLACK NEXUS Core Platform API."""

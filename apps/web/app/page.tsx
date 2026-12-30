@@ -1,843 +1,137 @@
 "use client";
 
 import Image from "next/image";
-import DossierStudio from "./DossierStudio";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 
-type Vendor = {
-  id: string;
-  legal_name: string;
-  display_name: string | null;
-  category: string | null;
-  description: string | null;
-  status: string;
-  archived_at: string | null;
-};
-type ReviewCase = {
-  id: string;
-  vendor_id: string;
-  review_type: "onboarding" | "renewal";
-  status: string;
-  review_date: string;
-  review_reason: string | null;
-  business_owner: string | null;
-  service_scope: string | null;
-};
-type Notice = { kind: "success" | "error"; message: string };
+type Message = { role: "user" | "assistant"; content: string };
+type Model = { id: string; object: string; owned_by: string };
+type ApiKey = { id: string; name: string; key_prefix: string; created_at: string; revoked_at: string | null };
+type AgentResult = { agent: string; output: string };
 
-const states = [
-  "DRAFT",
-  "DOCUMENTS_UPLOADED",
-  "PROCESSING",
-  "READY_FOR_REVIEW",
-  "IN_REVIEW",
-  "APPROVED",
-  "REJECTED",
-  "DOSSIER_EXPORTED",
-];
-const nextStates: Record<string, string[]> = {
-  DRAFT: ["DOCUMENTS_UPLOADED"],
-  DOCUMENTS_UPLOADED: ["PROCESSING"],
-  PROCESSING: ["READY_FOR_REVIEW"],
-  READY_FOR_REVIEW: ["IN_REVIEW"],
-  IN_REVIEW: ["APPROVED", "REJECTED"],
-  APPROVED: ["DOSSIER_EXPORTED"],
-  REJECTED: [],
-  DOSSIER_EXPORTED: [],
-};
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010";
+const TENANT_ID = process.env.NEXT_PUBLIC_TENANT_ID ?? "00000000-0000-4000-8000-000000000001";
+const USER_ID = process.env.NEXT_PUBLIC_DEV_USER_ID ?? "00000000-0000-4000-8000-000000000002";
+const AGENT_ROLES = ["researcher", "analyst", "architect", "critic", "writer"];
 
 export default function HomePage() {
-  const [apiUrl, setApiUrl] = useState(
-    process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010",
-  );
-  const [tenantId, setTenantId] = useState(
-    process.env.NEXT_PUBLIC_TENANT_ID ?? "00000000-0000-4000-8000-000000000001",
-  );
-  const [userId, setUserId] = useState(
-    process.env.NEXT_PUBLIC_DEV_USER_ID ??
-      "00000000-0000-4000-8000-000000000002",
-  );
-  const [vendors, setVendors] = useState<Vendor[]>([]);
-  const [cases, setCases] = useState<ReviewCase[]>([]);
-  const [selectedVendor, setSelectedVendor] = useState("");
-  const [selectedCase, setSelectedCase] = useState("");
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [tab, setTab] = useState<"chat" | "agents" | "keys">("chat");
+  const [models, setModels] = useState<Model[]>([]);
+  const [model, setModel] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [prompt, setPrompt] = useState("");
+  const [task, setTask] = useState("");
+  const [agents, setAgents] = useState(["researcher", "analyst", "writer"]);
+  const [agentResults, setAgentResults] = useState<AgentResult[]>([]);
+  const [keys, setKeys] = useState<ApiKey[]>([]);
+  const [newKey, setNewKey] = useState("");
+  const [keyName, setKeyName] = useState("My application");
   const [busy, setBusy] = useState(false);
-  const [systemOnline, setSystemOnline] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
-  const [showVendorModal, setShowVendorModal] = useState(false);
-  const [showCaseModal, setShowCaseModal] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [vendorForm, setVendorForm] = useState({
-    legal_name: "",
-    display_name: "",
-    category: "",
-    description: "",
-  });
-  const [caseForm, setCaseForm] = useState({
-    review_type: "onboarding",
-    review_date: new Date().toISOString().slice(0, 10),
-    review_reason: "",
-    business_owner: "",
-    service_scope: "",
-  });
+  const [online, setOnline] = useState(false);
+  const [error, setError] = useState("");
 
-  const api = useCallback(
-    async (path: string, init: RequestInit = {}) => {
-      const headers = new Headers(init.headers);
-      if (!(init.body instanceof FormData))
-        headers.set("Content-Type", "application/json");
-      if (tenantId) headers.set("X-Tenant-ID", tenantId);
-      if (userId) headers.set("X-Dev-User-ID", userId);
-      const response = await fetch(`${apiUrl.replace(/\/$/, "")}${path}`, {
-        ...init,
-        headers,
-        cache: "no-store",
-      });
-      const body =
-        response.status === 204
-          ? null
-          : await response.json().catch(() => null);
-      if (!response.ok)
-        throw new Error(body?.detail ?? `Request failed (${response.status})`);
-      return body;
-    },
-    [apiUrl, tenantId, userId],
-  );
+  const api = useCallback(async (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    headers.set("X-Tenant-ID", TENANT_ID);
+    headers.set("X-Dev-User-ID", USER_ID);
+    const response = await fetch(`${API_BASE}${path}`, { ...init, headers, cache: "no-store" });
+    const data = response.status === 204 ? null : await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data?.detail ?? `Request failed (${response.status})`);
+    return data;
+  }, []);
 
-  const refresh = useCallback(async () => {
-    if (!tenantId || !userId) return;
-    const [vendorRows, caseRows] = (await Promise.all([
-      api("/api/v1/vendors"),
-      api("/api/v1/review-cases"),
-    ])) as [Vendor[], ReviewCase[]];
-    setVendors(vendorRows);
-    setCases(caseRows);
-    const acme = vendorRows.find(
-      (vendor) => vendor.legal_name === "Acme Cloud Services Ltd.",
-    );
-    setSelectedVendor(
-      (current) => current || acme?.id || vendorRows[0]?.id || "",
-    );
-    setSelectedCase(
-      (current) =>
-        current ||
-        caseRows.find((item) => item.vendor_id === acme?.id)?.id ||
-        caseRows[0]?.id ||
-        "",
-    );
-  }, [api, tenantId, userId]);
-
-  useEffect(() => {
-    void refresh()
-      .then(() => setSystemOnline(true))
-      .catch(() => setSystemOnline(false));
-  }, [refresh]);
-
-  const activeVendors = useMemo(
-    () => vendors.filter((vendor) => showArchived || !vendor.archived_at),
-    [vendors, showArchived],
-  );
-  const currentCase = cases.find((item) => item.id === selectedCase);
-  const selectedVendorRecord = vendors.find(
-    (item) => item.id === selectedVendor,
-  );
-  const vendorForCase = (id: string) =>
-    vendors.find((vendor) => vendor.id === id)?.legal_name ?? "Unknown vendor";
-
-  async function run(
-    action: () => Promise<unknown>,
-    success: string,
-  ): Promise<boolean> {
-    setBusy(true);
-    setNotice(null);
+  const loadModels = useCallback(async () => {
     try {
-      await action();
-      await refresh();
-      setNotice({ kind: "success", message: success });
-      return true;
-    } catch (error) {
-      setSystemOnline(false);
-      setNotice({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Unexpected error",
-      });
-      return false;
-    } finally {
-      setBusy(false);
+      const data = await api("/v1/models");
+      setModels(data.data ?? []);
+      setModel((current) => current || data.default || data.data?.[0]?.id || "");
+      setOnline(true);
+      setError("");
+    } catch (e) {
+      setOnline(false);
+      setError(e instanceof Error ? e.message : "Unable to reach NEXUS API");
     }
-  }
+  }, [api]);
 
-  async function createVendor(event: FormEvent<HTMLFormElement>) {
+  const loadKeys = useCallback(async () => {
+    try { setKeys(await api("/v1/keys")); }
+    catch (e) { setError(e instanceof Error ? e.message : "Unable to load API keys"); }
+  }, [api]);
+
+  useEffect(() => { void loadModels(); }, [loadModels]);
+
+  async function sendChat(event: FormEvent) {
     event.preventDefault();
-    const createdSuccessfully = await run(async () => {
-      const created = await api("/api/v1/vendors", {
-        method: "POST",
-        body: JSON.stringify(vendorForm),
-      });
-      setSelectedVendor(created.id);
-      setVendorForm({
-        legal_name: "",
-        display_name: "",
-        category: "",
-        description: "",
-      });
-    }, "Vendor created.");
-    if (createdSuccessfully) setShowVendorModal(false);
+    const text = prompt.trim();
+    if (!text || busy) return;
+    const next = [...messages, { role: "user" as const, content: text }];
+    setMessages(next); setPrompt(""); setBusy(true); setError("");
+    try {
+      const data = await api("/v1/chat/completions", { method: "POST", body: JSON.stringify({ model, messages: next, temperature: 0.7, max_tokens: 2048 }) });
+      setMessages([...next, { role: "assistant", content: data.choices?.[0]?.message?.content ?? "No response returned." }]);
+    } catch (e) { setError(e instanceof Error ? e.message : "Chat request failed"); }
+    finally { setBusy(false); }
   }
 
-  async function createCase(event: FormEvent<HTMLFormElement>) {
+  async function runTeam(event: FormEvent) {
     event.preventDefault();
-    if (!selectedVendor) return;
-    const createdSuccessfully = await run(async () => {
-      const created = await api("/api/v1/review-cases", {
-        method: "POST",
-        body: JSON.stringify({ ...caseForm, vendor_id: selectedVendor }),
-      });
-      setSelectedCase(created.id);
-    }, "Review case created.");
-    if (createdSuccessfully) setShowCaseModal(false);
+    if (!task.trim() || busy || agents.length === 0) return;
+    setBusy(true); setError(""); setAgentResults([]);
+    try {
+      const data = await api("/v1/agents/run", { method: "POST", body: JSON.stringify({ task, agents, model }) });
+      setAgentResults(data.agents ?? []);
+    } catch (e) { setError(e instanceof Error ? e.message : "Agent run failed"); }
+    finally { setBusy(false); }
   }
 
-  async function updateCaseState(state: string) {
-    if (!selectedCase) return;
-    await run(
-      () =>
-        api(`/api/v1/review-cases/${selectedCase}`, {
-          method: "PATCH",
-          body: JSON.stringify({ status: state }),
-        }),
-      `Review moved to ${state.replaceAll("_", " ")}.`,
-    );
+  async function createKey(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      const data = await api("/v1/keys", { method: "POST", body: JSON.stringify({ name: keyName }) });
+      setNewKey(data.key); await loadKeys();
+    } catch (e) { setError(e instanceof Error ? e.message : "Key creation failed"); }
+    finally { setBusy(false); }
   }
 
-  async function archiveVendor(id: string) {
-    await run(
-      () => api(`/api/v1/vendors/${id}/archive`, { method: "POST" }),
-      "Vendor archived.",
-    );
+  async function revokeKey(id: string) {
+    setBusy(true); setError("");
+    try { await api(`/v1/keys/${id}`, { method: "DELETE" }); await loadKeys(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Key revocation failed"); }
+    finally { setBusy(false); }
+  }
+
+  function toggleAgent(name: string) {
+    setAgents((current) => current.includes(name) ? current.filter((item) => item !== name) : [...current, name]);
   }
 
   return (
-    <main className="workspace">
-      <header className="topbar">
-        <a className="brand" href="#">
-          <Image
-            className="brand-logo"
-            src="/black-nexus-logo.webp"
-            alt="Black Nexus"
-            width={480}
-            height={146}
-            priority
-          />
+    <main className="nexus-shell">
+      <aside className="nexus-sidebar">
+        <a className="nexus-brand" href="/" aria-label="BLACK NEXUS home">
+          <Image src="/black-nexus-logo.webp" alt="BLACK NEXUS" width={480} height={146} priority />
         </a>
-        <div className="topbar-right">
-          <span
-            className={
-              "live-indicator " + (systemOnline ? "online" : "offline")
-            }
-          >
-            <i /> SYSTEM // {systemOnline ? "ONLINE" : "OFFLINE"}
-          </span>
-          <button
-            className="button button-secondary topbar-action"
-            onClick={() => setShowSettings(true)}
-          >
-            SETTINGS
-          </button>
-          <button
-            className="button button-primary topbar-action"
-            onClick={() => setShowVendorModal(true)}
-          >
-            + NEW VENDOR
-          </button>
-          <button
-            className="button button-primary topbar-action"
-            onClick={() => setShowCaseModal(true)}
-          >
-            + NEW REVIEW CASE
-          </button>
-        </div>
-      </header>
+        <div className="sidebar-label">WORKSPACE</div>
+        <button className={`nav-item ${tab === "chat" ? "active" : ""}`} onClick={() => setTab("chat")}><span>01</span> New chat</button>
+        <button className={`nav-item ${tab === "agents" ? "active" : ""}`} onClick={() => setTab("agents")}><span>02</span> Agent teams</button>
+        <div className="sidebar-label platform-label">DEVELOPER</div>
+        <button className={`nav-item ${tab === "keys" ? "active" : ""}`} onClick={() => { setTab("keys"); void loadKeys(); }}><span>03</span> API keys</button>
+        <div className="sidebar-bottom"><span className={`status-dot ${online ? "" : "offline"}`} /> <span>{online ? "NEXUS SYSTEMS ONLINE" : "CONNECTING TO NEXUS"}</span></div>
+      </aside>
 
-      <section className="page-heading">
-        <div>
-          <p className="eyebrow">VENDOR OPERATIONS / CONTROLLED REVIEW</p>
-          <h1>Vendor workspace</h1>
-          <p className="subtitle">
-            One place to manage vendor records, run onboarding and renewal
-            reviews, and move decisions through a traceable workflow.
-          </p>
-        </div>
-        <div className="heading-meta">
-          <span className="meta-label">ACTIVE RECORDS</span>
-          <strong>
-            {vendors
-              .filter((v) => !v.archived_at)
-              .length.toString()
-              .padStart(2, "0")}
-          </strong>
-        </div>
+      <section className="nexus-main">
+        <header className="nexus-topbar"><div className="topbar-context">BLACK NEXUS <span>/</span> {tab === "chat" ? "STUDIO" : tab === "agents" ? "AGENT TEAMS" : "DEVELOPER API"}</div><div className="topbar-model"><span className="status-dot" /> SELF-HOSTED INFRASTRUCTURE</div></header>
+        {error && <div className="nexus-error" role="alert">{error}</div>}
+
+        {tab === "chat" && <div className={`chat-workspace ${messages.length ? "has-messages" : ""}`}>
+          {messages.length === 0 ? <div className="welcome-block"><div className="welcome-mark">N.</div><p className="eyebrow">YOUR INTELLIGENCE WORKSPACE</p><h1>Purpose meets<br /><span>intelligence.</span></h1><p className="welcome-copy">Think, build and solve with self-hosted AI models and autonomous agent teams.</p></div> : <div className="message-list">{messages.map((message, index) => <article className={`message ${message.role}`} key={index}><div className="message-role">{message.role === "user" ? "YOU" : "NEXUS"}</div><div className="message-content">{message.content}</div></article>)}{busy && <div className="thinking-line"><span /> NEXUS IS THINKING</div>}</div>}
+          <form className="composer" onSubmit={sendChat}><textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} placeholder="Ask anything. Build something. Solve a problem..." rows={3} /><div className="composer-footer"><label className="model-select-label">MODEL <select value={model} onChange={(e) => setModel(e.target.value)}>{models.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}</select></label><button className="send-button" type="submit" disabled={busy || !prompt.trim()}>{busy ? "WORKING..." : "SEND"}</button></div></form>
+          <p className="workspace-note">BLACK NEXUS models run on infrastructure we control. Responses may require verification.</p>
+        </div>}
+
+        {tab === "agents" && <div className="tool-page"><div className="tool-heading"><p className="eyebrow">NEXUS AGENTS / ORCHESTRATION</p><h1>Delegate the work.</h1><p>Coordinate specialist agents around a shared task. Each agent contributes an independent stage to the run.</p></div><form className="agent-form" onSubmit={runTeam}><label className="field-label" htmlFor="agent-task">YOUR TASK</label><textarea id="agent-task" rows={6} value={task} onChange={(e) => setTask(e.target.value)} placeholder="Describe the outcome you want the agent team to deliver..."/><div className="agent-picker"><span className="field-label">AGENT TEAM</span><div className="agent-options">{AGENT_ROLES.map((name) => <label key={name} className={agents.includes(name) ? "agent-option selected" : "agent-option"}><input type="checkbox" checked={agents.includes(name)} onChange={() => toggleAgent(name)}/><span>{name}</span></label>)}</div></div><div className="agent-form-footer"><span>MODEL / {model || "Loading model..."}</span><button className="send-button" type="submit" disabled={busy || !task.trim() || agents.length === 0}>{busy ? "RUNNING TEAM..." : "RUN AGENT TEAM"}</button></div></form>{agentResults.length > 0 && <section className="agent-results"><p className="eyebrow">COMPLETED RUN / {agentResults.length} AGENTS</p>{agentResults.map((result) => <article className="agent-result" key={result.agent}><div className="agent-result-title">{result.agent.toUpperCase()} <span>COMPLETED</span></div><p>{result.output}</p></article>)}</section>}</div>}
+
+        {tab === "keys" && <div className="tool-page"><div className="tool-heading"><p className="eyebrow">NEXUS API / ACCESS MANAGEMENT</p><h1>Your API keys.</h1><p>Create and revoke credentials for applications using BLACK NEXUS models and agents. A new key is displayed only once.</p></div><form className="key-create-form" onSubmit={createKey}><label className="field-label" htmlFor="key-name">KEY NAME</label><div className="key-create-row"><input id="key-name" value={keyName} onChange={(e) => setKeyName(e.target.value)} maxLength={100}/><button className="send-button" type="submit" disabled={busy || !keyName.trim()}>CREATE KEY</button></div></form>{newKey && <div className="new-key-panel"><p className="eyebrow">COPY THIS KEY NOW — IT WILL NOT BE SHOWN AGAIN</p><code>{newKey}</code><button className="copy-key" onClick={() => void navigator.clipboard.writeText(newKey)}>COPY KEY</button></div>}<div className="key-list-heading"><span>YOUR CREDENTIALS</span><button onClick={() => void loadKeys()}>REFRESH</button></div>{keys.length === 0 ? <p className="empty-keys">No API keys created yet.</p> : keys.map((key) => <div className="key-row" key={key.id}><div><strong>{key.name}</strong><small>{key.key_prefix}•••••••••••• · Created {new Date(key.created_at).toLocaleDateString()}</small></div>{key.revoked_at ? <span className="revoked-label">REVOKED</span> : <button className="revoke-button" disabled={busy} onClick={() => void revokeKey(key.id)}>REVOKE</button>}</div>)}</div>}
       </section>
-
-      {notice && (
-        <div className={`notice ${notice.kind}`} role="status">
-          {notice.message}
-        </div>
-      )}
-
-      <div className="stats-row">
-        <div className="stat-card">
-          <span>ALL VENDORS</span>
-          <strong>{vendors.length}</strong>
-          <small>Across this tenant</small>
-        </div>
-        <div className="stat-card">
-          <span>OPEN REVIEWS</span>
-          <strong>
-            {
-              cases.filter(
-                (item) =>
-                  !["APPROVED", "REJECTED", "DOSSIER_EXPORTED"].includes(
-                    item.status,
-                  ),
-              ).length
-            }
-          </strong>
-          <small>Awaiting a final outcome</small>
-        </div>
-        <div className="stat-card">
-          <span>COMPLETED</span>
-          <strong>
-            {
-              cases.filter((item) =>
-                ["APPROVED", "DOSSIER_EXPORTED"].includes(item.status),
-              ).length
-            }
-          </strong>
-          <small>Approved or exported</small>
-        </div>
-        <div className="stat-card">
-          <span>ARCHIVED</span>
-          <strong>{vendors.filter((item) => item.archived_at).length}</strong>
-          <small>Retained for audit history</small>
-        </div>
-      </div>
-
-      <div className="content-grid">
-        <section className="panel vendor-panel">
-          <div className="panel-header">
-            <div>
-              <p className="eyebrow">01 / DIRECTORY</p>
-              <h2>Vendors</h2>
-            </div>
-            <label className="toggle">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-              />{" "}
-              Show archived
-            </label>
-          </div>
-          <div className="vendor-list">
-            {activeVendors.length === 0 ? (
-              <div className="empty-state">
-                No vendors yet. Create the first vendor from the header.
-              </div>
-            ) : (
-              activeVendors.map((vendor) => (
-                <button
-                  key={vendor.id}
-                  className={`vendor-row ${selectedVendor === vendor.id ? "selected" : ""}`}
-                  onClick={() => setSelectedVendor(vendor.id)}
-                >
-                  <span className="vendor-avatar">
-                    {(vendor.display_name || vendor.legal_name)
-                      .slice(0, 1)
-                      .toUpperCase()}
-                  </span>
-                  <span className="vendor-copy">
-                    <strong>{vendor.display_name || vendor.legal_name}</strong>
-                    <small>
-                      {vendor.category || "Uncategorised"} · {vendor.legal_name}
-                    </small>
-                  </span>
-                  <span
-                    className={`status-pill ${vendor.archived_at ? "archived" : "active"}`}
-                  >
-                    {vendor.archived_at ? "Archived" : "Active"}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-          {selectedVendorRecord && !selectedVendorRecord.archived_at && (
-            <div className="vendor-actions">
-              <span>Selected: {selectedVendorRecord.legal_name}</span>
-              <button
-                className="button button-secondary"
-                disabled={busy}
-                onClick={() => archiveVendor(selectedVendorRecord.id)}
-              >
-                Archive vendor
-              </button>
-            </div>
-          )}
-        </section>
-
-        <section className="panel review-panel">
-          <div className="panel-header">
-            <div>
-              <p className="eyebrow">02 / GOVERNANCE</p>
-              <h2>Review workflow</h2>
-            </div>
-            <span className="workflow-caption">ONBOARDING + RENEWAL</span>
-          </div>
-          <div className="case-layout">
-            <div className="case-list">
-              {cases.length === 0 ? (
-                <div className="empty-state">
-                  No review cases yet. Start a review from the header.
-                </div>
-              ) : (
-                cases.map((item) => (
-                  <button
-                    key={item.id}
-                    className={`case-row ${selectedCase === item.id ? "selected" : ""}`}
-                    onClick={() => setSelectedCase(item.id)}
-                  >
-                    <span className="case-type">
-                      {item.review_type === "onboarding" ? "ONB" : "REN"}
-                    </span>
-                    <span className="case-copy">
-                      <strong>{vendorForCase(item.vendor_id)}</strong>
-                      <small>
-                        {item.review_type} · {item.review_date}
-                      </small>
-                    </span>
-                    <span className="case-state">
-                      {item.status.replaceAll("_", " ")}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-            <div className="case-detail">
-              {currentCase ? (
-                <>
-                  <div className="detail-top">
-                    <div>
-                      <span className="eyebrow">SELECTED REVIEW</span>
-                      <h3>{vendorForCase(currentCase.vendor_id)}</h3>
-                    </div>
-                    <span className="status-pill review">
-                      {currentCase.status.replaceAll("_", " ")}
-                    </span>
-                  </div>
-                  <div className="workflow-track">
-                    {states.map((state, index) => (
-                      <div
-                        key={state}
-                        className={`track-step ${states.indexOf(currentCase.status) >= index ? "reached" : ""}`}
-                      >
-                        <i />
-                        <span>{state.replaceAll("_", " ")}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <dl className="detail-facts">
-                    <div>
-                      <dt>Review type</dt>
-                      <dd>{currentCase.review_type}</dd>
-                    </div>
-                    <div>
-                      <dt>Review date</dt>
-                      <dd>{currentCase.review_date}</dd>
-                    </div>
-                    <div>
-                      <dt>Business owner</dt>
-                      <dd>{currentCase.business_owner || "Not assigned"}</dd>
-                    </div>
-                    <div>
-                      <dt>Scope</dt>
-                      <dd>{currentCase.service_scope || "Not specified"}</dd>
-                    </div>
-                  </dl>
-                  <div className="transition-actions">
-                    <span>VALID NEXT ACTION</span>
-                    {(nextStates[currentCase.status] ?? []).length ? (
-                      nextStates[currentCase.status].map((state) => (
-                        <button
-                          key={state}
-                          className="button button-secondary"
-                          disabled={busy}
-                          onClick={() => updateCaseState(state)}
-                        >
-                          {state.replaceAll("_", " ")}
-                        </button>
-                      ))
-                    ) : (
-                      <small>No further transitions available.</small>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="empty-detail">
-                  <span className="detail-icon">↗</span>
-                  <h3>Select a review</h3>
-                  <p>
-                    Choose a case to inspect its status and available next
-                    actions.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      </div>
-      {currentCase && (
-        <DossierStudio
-          caseId={currentCase.id}
-          api={api}
-          apiUrl={apiUrl}
-          tenantId={tenantId}
-          userId={userId}
-        />
-      )}
-      {showSettings && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowSettings(false);
-          }}
-        >
-          <section
-            className="modal-panel settings-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-title"
-          >
-            <div className="modal-heading">
-              <div>
-                <p className="eyebrow">SYSTEM CONFIGURATION</p>
-                <h2 id="settings-title">Settings / Environment</h2>
-              </div>
-              <button
-                className="modal-close"
-                onClick={() => setShowSettings(false)}
-                aria-label="Close settings"
-              >
-                ×
-              </button>
-            </div>
-            <p className="modal-description">
-              Local development connection and explicit tenant identity. These
-              values are not displayed in the workspace.
-            </p>
-            <section className="settings-fields">
-              <div className="connection-title">
-                <span className="connection-dot" />
-                <div>
-                  <strong>API connection</strong>
-                  <small>Development identity · explicit tenant scope</small>
-                </div>
-              </div>
-              <label>
-                API URL
-                <input
-                  value={apiUrl}
-                  onChange={(e) => setApiUrl(e.target.value)}
-                  placeholder="http://localhost:8000"
-                />
-              </label>
-              <label>
-                Tenant ID
-                <input
-                  value={tenantId}
-                  onChange={(e) => setTenantId(e.target.value)}
-                  placeholder="Tenant UUID"
-                />
-              </label>
-              <label>
-                Development user ID
-                <input
-                  value={userId}
-                  onChange={(e) => setUserId(e.target.value)}
-                  placeholder="User UUID"
-                />
-              </label>
-              <button
-                className="button button-secondary connect-button"
-                onClick={() =>
-                  refresh()
-                    .then(() =>
-                      setNotice({
-                        kind: "success",
-                        message: "Connected to Vendor Review API.",
-                      }),
-                    )
-                    .catch((e: Error) =>
-                      setNotice({ kind: "error", message: e.message }),
-                    )
-                }
-              >
-                Connect
-              </button>
-            </section>
-
-            <div className="modal-actions">
-              <button
-                className="button button-secondary"
-                onClick={() => setShowSettings(false)}
-              >
-                Close
-              </button>
-              <button
-                className="button button-primary"
-                onClick={() =>
-                  refresh()
-                    .then(() => {
-                      setNotice({
-                        kind: "success",
-                        message: "Connected to Vendor Review API.",
-                      });
-                      setShowSettings(false);
-                    })
-                    .catch((e: Error) =>
-                      setNotice({ kind: "error", message: e.message }),
-                    )
-                }
-              >
-                Test connection
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
-      {showVendorModal && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowVendorModal(false);
-          }}
-        >
-          <section
-            className="modal-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="vendor-modal-title"
-          >
-            <div className="modal-heading">
-              <div>
-                <p className="eyebrow">VENDOR DIRECTORY / NEW RECORD</p>
-                <h2 id="vendor-modal-title">Add vendor</h2>
-              </div>
-              <button
-                className="modal-close"
-                onClick={() => setShowVendorModal(false)}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <form className="form-block modal-form" onSubmit={createVendor}>
-              <div className="form-title">
-                <h3>Add vendor</h3>
-                <span>New record</span>
-              </div>
-              <label>
-                Legal name
-                <input
-                  required
-                  value={vendorForm.legal_name}
-                  onChange={(e) =>
-                    setVendorForm({ ...vendorForm, legal_name: e.target.value })
-                  }
-                  placeholder="e.g. Acme Services Ltd"
-                />
-              </label>
-              <div className="field-pair">
-                <label>
-                  Display name
-                  <input
-                    value={vendorForm.display_name}
-                    onChange={(e) =>
-                      setVendorForm({
-                        ...vendorForm,
-                        display_name: e.target.value,
-                      })
-                    }
-                    placeholder="Optional"
-                  />
-                </label>
-                <label>
-                  Category
-                  <input
-                    value={vendorForm.category}
-                    onChange={(e) =>
-                      setVendorForm({ ...vendorForm, category: e.target.value })
-                    }
-                    placeholder="e.g. IT services"
-                  />
-                </label>
-              </div>
-              <label>
-                Description
-                <textarea
-                  rows={2}
-                  value={vendorForm.description}
-                  onChange={(e) =>
-                    setVendorForm({
-                      ...vendorForm,
-                      description: e.target.value,
-                    })
-                  }
-                  placeholder="Scope or short vendor summary"
-                />
-              </label>
-              <button
-                className="button button-primary"
-                disabled={busy || !tenantId || !userId}
-              >
-                Create vendor <span>↗</span>
-              </button>
-            </form>
-          </section>
-        </div>
-      )}
-      {showCaseModal && (
-        <div
-          className="modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowCaseModal(false);
-          }}
-        >
-          <section
-            className="modal-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="case-modal-title"
-          >
-            <div className="modal-heading">
-              <div>
-                <p className="eyebrow">GOVERNANCE / NEW REVIEW</p>
-                <h2 id="case-modal-title">Start a review</h2>
-              </div>
-              <button
-                className="modal-close"
-                onClick={() => setShowCaseModal(false)}
-                aria-label="Close"
-              >
-                ×
-              </button>
-            </div>
-            <form className="form-block modal-form" onSubmit={createCase}>
-              <div className="form-title">
-                <h3>Start a review</h3>
-                <span>New case</span>
-              </div>
-              <label>
-                Vendor
-                <select
-                  required
-                  value={selectedVendor}
-                  onChange={(e) => setSelectedVendor(e.target.value)}
-                >
-                  <option value="">Select vendor</option>
-                  {vendors
-                    .filter((v) => !v.archived_at)
-                    .map((vendor) => (
-                      <option key={vendor.id} value={vendor.id}>
-                        {vendor.display_name || vendor.legal_name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <div className="field-pair">
-                <label>
-                  Review type
-                  <select
-                    value={caseForm.review_type}
-                    onChange={(e) =>
-                      setCaseForm({ ...caseForm, review_type: e.target.value })
-                    }
-                  >
-                    <option value="onboarding">Onboarding</option>
-                    <option value="renewal">Renewal</option>
-                  </select>
-                </label>
-                <label>
-                  Review date
-                  <input
-                    type="date"
-                    required
-                    value={caseForm.review_date}
-                    onChange={(e) =>
-                      setCaseForm({ ...caseForm, review_date: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
-              <div className="field-pair">
-                <label>
-                  Business owner
-                  <input
-                    value={caseForm.business_owner}
-                    onChange={(e) =>
-                      setCaseForm({
-                        ...caseForm,
-                        business_owner: e.target.value,
-                      })
-                    }
-                    placeholder="Owner name"
-                  />
-                </label>
-                <label>
-                  Review reason
-                  <input
-                    value={caseForm.review_reason}
-                    onChange={(e) =>
-                      setCaseForm({
-                        ...caseForm,
-                        review_reason: e.target.value,
-                      })
-                    }
-                    placeholder="Reason for review"
-                  />
-                </label>
-              </div>
-              <label>
-                Service scope
-                <textarea
-                  rows={2}
-                  value={caseForm.service_scope}
-                  onChange={(e) =>
-                    setCaseForm({ ...caseForm, service_scope: e.target.value })
-                  }
-                  placeholder="Services, systems, or data involved"
-                />
-              </label>
-              <button
-                className="button button-primary"
-                disabled={busy || !selectedVendor || !tenantId || !userId}
-              >
-                Create review case <span>↗</span>
-              </button>
-            </form>
-          </section>
-        </div>
-      )}
-      <footer className="footer">
-        <span>BLACK NEXUS / NEXUS DOSSIER ENGINE</span>
-        <span>
-          Human decision authority · Evidence-led workflow · Tenant-scoped
-          records
-        </span>
-      </footer>
     </main>
   );
 }

@@ -1,1 +1,1 @@
-"""Document processing worker package."""
+"""BLACK NEXUS background worker package."""

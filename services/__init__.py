@@ -1,1 +1,1 @@
-"""Nexus Dossier Engine backend services."""
+"""BLACK NEXUS supporting services."""

@@ -1,12 +1,12 @@
 {
-  "name": "black-nexus-dossier-engine",
+  "name": "black-nexus-core-platform",
   "private": true,
   "version": "0.1.0",
   "packageManager": "npm@10",
   "scripts": {
     "dev:web": "next dev apps/web",
-    "build:web": "next build apps/web",
-    "start:web": "next start apps/web -H 0.0.0.0",
+    "build:web": "next build apps/web && node scripts/prepare-web-standalone.mjs",
+    "start:web": "node apps/web/.next/standalone/apps/web/server.js",
     "lint:web": "eslint \"apps/web/**/*.{ts,tsx}\"",
     "typecheck:web": "tsc --noEmit --project apps/web/tsconfig.json",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yml,yaml}\" README.md .github/PULL_REQUEST_TEMPLATE.md docs/ENGINEERING_CONVENTIONS.md"

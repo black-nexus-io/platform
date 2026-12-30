@@ -1,46 +1,27 @@
-# Repository Structure
+# BLACK NEXUS Repository Structure
 
-Initial monorepo: nexus-dossier-engine
-
-\`\`\`text
-nexus-dossier-engine/
+```text
+black-nexus/
 ├── apps/
-│   ├── web/                    # Next.js + TypeScript customer application
-│   └── api/                    # FastAPI application and API schemas
+│   ├── web/                 # NEXUS STUDIO — Next.js + TypeScript
+│   └── api/                 # NEXUS API and platform control plane — FastAPI
 ├── services/
-│   ├── orchestrator/           # Bounded workflow state machine and agent steps
-│   ├── worker/                 # Async document and dossier jobs
-│   └── model-gateway/          # Internal adapter to self-hosted inference
-├── packages/
-│   └── contracts/              # Shared OpenAPI/client contracts and examples
-├── infra/
-│   ├── dev/                    # Local Docker Compose and developer config
-│   ├── containers/             # Production container definitions
-│   └── observability/          # Metrics, logs, dashboards, alerts
-├── docs/
-│   ├── PRODUCT_SPEC.md
-│   ├── ARCHITECTURE.md
-│   ├── PACKAGES.md
-│   ├── REPOSITORY_STRUCTURE.md
-│   ├── DELIVERY_PLAN.md
-│   └── adr/                    # Architecture decision records
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   ├── security/
-│   └── acceptance/
-├── .github/
-│   └── workflows/              # CI: lint, typecheck, tests, security checks
-├── .env.example
-├── .gitignore
-└── README.md
-\`\`\`
+│   ├── model-gateway/       # Provider-neutral self-hosted inference adapter
+│   └── worker/              # Background jobs and agent execution foundations
+├── packages/                # Shared contracts and SDKs
+├── infra/                   # Docker Compose, containers and observability
+├── docs/                    # Product, architecture, security and operations
+├── tests/                   # Unit, integration, security and acceptance tests
+└── scripts/                 # Build and developer tooling
+```
 
-Keep the first implementation deliberately small. Add a service only when it has a clear deployment, scaling, or security boundary. Do not create empty agent departments or speculative microservices merely to make the architecture look large.
+## Module boundaries
 
-## Repository ownership proposal
-GitHub organization: black-nexus-ai (proposed; availability and creation not yet confirmed)
+- `apps/web`: presentation and user interactions only; never connects directly to Ollama or PostgreSQL.
+- `apps/api`: identity boundary, API key lifecycle, model catalogue, inference proxy, agent orchestration and usage controls.
+- `services/model-gateway`: only component allowed to communicate with the model runtime; applies timeouts, concurrency and model policy.
+- `services/worker`: durable asynchronous work, agent runs and memory maintenance.
+- `packages`: versioned API contracts and future client SDKs.
+- `infra`: private networking, secrets, persistent volumes, backups and deployment configuration.
 
-Repository: nexus-dossier-engine
-
-Visibility: private during development. Publish selected SDKs or documentation separately only after a security and IP review.
+Keep the initial deployment a modular monolith plus bounded supporting services. Split services only when scaling, security or deployment boundaries justify it.

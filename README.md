@@ -1,99 +1,50 @@
-# Nexus Dossier Engine
+# BLACK NEXUS — Independent Self-Hosted AI Platform
 
-**Black Nexus | Nexus Agents + Nexus API**
+BLACK NEXUS is a unified platform for self-hosted open-weight models and autonomous AI agents. Its first two products share one core engine: **NEXUS API** for developers and businesses, and **NEXUS STUDIO** for everyday users.
 
-Nexus Dossier Engine is a B2B vendor review product for mid-market companies. It supports **New Vendor Onboarding** and **Vendor Renewal**, producing evidence-backed Vendor Dossiers with human review.
+## Platform pillars
 
-## Mandatory infrastructure
-
-PostgreSQL 16 + pgvector is the system of record. Docker Engine and Docker Compose v2 are required for the reproducible local stack and PostgreSQL integration tests. SQLite and in-memory database fallbacks are not supported.
-
-The Compose stack includes PostgreSQL, Redis, SeaweedFS (S3-compatible object storage), FastAPI, and Next.js. Published ports bind to localhost only.
+- **NEXUS MODELS:** self-hosted open-weight inference.
+- **NEXUS AGENTS:** specialist orchestration and persistent memory.
+- **NEXUS CLOUD:** compute, hosting, storage and operations.
+- **NEXUS API:** OpenAI-compatible REST API, `nx_` credentials, metering and billing.
+- **NEXUS STUDIO:** public chat and multi-agent workspace.
+- **NEXUS BUSINESS:** subscriptions, billing and customer operations.
 
 ## Stack
 
-- Web: Next.js + TypeScript
-- API: Python 3.12 + FastAPI
-- Persistence: PostgreSQL 16 + pgvector, Alembic migrations
-- Infrastructure: Docker Compose v2, Redis 7.4, SeaweedFS (S3-compatible object storage)
-- Quality: Ruff, mypy, pytest, ESLint, TypeScript, Prettier, Gitleaks, GitHub Actions
+Next.js 15 + TypeScript · Python 3.12 + FastAPI · PostgreSQL 16 + pgvector · Ollama · Redis · Docker Compose.
 
-## Local prerequisites
+## Local MVP
 
-- Docker Engine and Docker Compose v2
-- Python 3.12
-- Node.js 22 and npm
+1. Configure `.env` using `.env.example`.
+2. Start PostgreSQL and supporting infrastructure using the repository Compose configuration.
+3. Start Ollama and pull a supported model; local default is `qwen2.5:3b`.
+4. Apply Alembic migrations to the configured PostgreSQL database.
+5. Start FastAPI on port `8010` and NEXUS STUDIO on port `3000` using the npm and Python environment scripts already in this repository.
 
-## Configure and start
+- Studio: http://localhost:3000
+- API docs: http://localhost:8010/docs
+- API readiness: http://localhost:8010/health/ready
+- Ollama: http://localhost:11434 (local runtime only; do not expose publicly)
 
-```powershell
-Copy-Item .env.example .env
-docker compose -f infra/dev/docker-compose.yml config
-docker compose -f infra/dev/docker-compose.yml up -d --build --wait
-docker compose -f infra/dev/docker-compose.yml ps
-```
+## Current MVP endpoints
 
-The API container applies Alembic migrations before starting. Service URLs:
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /v1/models` | List locally available models |
+| `POST /v1/chat/completions` | OpenAI-compatible non-streaming chat |
+| `POST /v1/agents/run` | Run a bounded specialist-agent team |
+| `POST /v1/keys` | Create a tenant-scoped API key |
+| `GET /v1/keys` | List owned API keys |
+| `DELETE /v1/keys/{id}` | Revoke a key |
 
-- Web: http://localhost:3000
-- API liveness: http://localhost:8000/health/live
-- API readiness (PostgreSQL): http://localhost:8000/health/ready
-- PostgreSQL: localhost:5432
-- Redis: localhost:6379
-- SeaweedFS S3 API: http://localhost:9000
+API keys are stored as hashes and plaintext is returned only once. Key creation and management currently use the existing verified-principal and tenant-membership layer. Local Studio development identity is enabled only when `APP_ENV=development` and `DEV_AUTH_ENABLED=true`.
 
-The SeaweedFS administrative interfaces are not published to the host.
+## Not production-ready yet
 
-Manual migration command from the repository root:
+Bearer-key enforcement for inference, usage ledger, persistent agent memory, production authentication, quotas, billing, rate limiting, abuse controls, streaming and load testing remain required production gates. The current sequential agent runner is an MVP, not yet a durable autonomous agent platform.
 
-```powershell
-$env:DATABASE_URL = "postgresql+psycopg://nexus:local-dev-only@localhost:5432/nexus"
-$env:PYTHONPATH = "apps/api"
-alembic -c apps/api/alembic.ini upgrade head
-```
+## Migration note
 
-## Run checks
-
-```powershell
-npm ci
-npm run lint:web
-npm run typecheck:web
-npm run build:web
-npm run format:check
-
-python -m pip install -r apps/api/requirements.txt ruff mypy
-$env:PYTHONPATH = "apps/api"
-ruff check .
-ruff format --check .
-mypy apps/api services tests
-pytest tests/unit
-pytest tests/integration
-```
-
-The PostgreSQL integration suite requires the Compose database and a valid `DATABASE_URL`. CI starts the full Compose stack, applies Alembic migrations, runs the integration tests against real PostgreSQL, checks pgvector and Redis, and verifies named-volume persistence.
-
-Stop without deleting data:
-
-```powershell
-docker compose -f infra/dev/docker-compose.yml down
-```
-
-Destructive — removes local database, Redis, and object-storage volumes:
-
-```powershell
-docker compose -f infra/dev/docker-compose.yml down -v
-```
-
-## Engineering and product boundaries
-
-See `docs/ENGINEERING_CONVENTIONS.md`, `docs/PRODUCT_SPEC.md`, `docs/ARCHITECTURE.md`, and `docs/DELIVERY_PLAN.md`. Model inference remains behind the internal gateway; the API skeleton does not call paid third-party model APIs. Material findings must be evidence-linked or explicitly labelled inference/unknown. Only authorized human reviewers may set final vendor disposition.
-
-## Current implementation status
-
-M1 repository conventions, initial Compose stack, PostgreSQL schema and first Alembic migration, FastAPI health/readiness API, and Next.js shell are implemented in the working tree. Runtime acceptance remains dependent on Docker being available. See DELIVERY_PLAN for the exact status and CI gates.
-
-Vendor and review-case APIs require trusted authentication middleware to set an
-`app.auth.VerifiedPrincipal` on the request state. No production identity
-verifier is configured yet; requests without a verified principal are rejected.
-Tenant selection through `X-Tenant-ID` is treated as untrusted and is accepted
-only when the principal has an active membership and active user record.
+Historical Alembic migrations remain immutable to preserve database lineage and upgrade compatibility. Do not rewrite applied migrations or drop pre-existing tables without a reviewed data migration and verified backup.

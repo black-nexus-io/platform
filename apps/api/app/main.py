@@ -10,16 +10,13 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from app.auth import VerifiedPrincipal
-from app.config import get_settings
 from app.db import get_engine
-from app.document_routes import router as document_router
-from app.processing_routes import router as processing_router
-from app.routes import router as vendor_review_router
+from app.platform_routes import router as platform_router
 
 app = FastAPI(
-    title="Nexus Dossier Engine API",
-    version="0.1.0",
-    description="Vendor review workflow API for Black Nexus.",
+    title="BLACK NEXUS Core Platform API",
+    version="0.2.0",
+    description="Self-hosted models, autonomous agents and developer API for BLACK NEXUS.",
 )
 
 app.add_middleware(
@@ -53,14 +50,13 @@ async def local_development_identity(
     return await call_next(request)
 
 
-app.include_router(vendor_review_router)
-app.include_router(document_router)
-app.include_router(processing_router)
+app.include_router(platform_router)
+
 
 
 @app.get("/health/live", tags=["health"])
 def liveness() -> dict[str, str]:
-    return {"status": "alive", "service": "nexus-dossier-engine-api"}
+    return {"status": "alive", "service": "black-nexus-core-api"}
 
 
 @app.get("/health/ready", tags=["health"])
@@ -75,4 +71,4 @@ def readiness() -> dict[str, str]:
 
 @app.get("/", include_in_schema=False)
 def root() -> dict[str, str]:
-    return {"service": get_settings().app_name, "version": "0.1.0"}
+    return {"service": "BLACK NEXUS Core Platform", "version": "0.2.0"}
