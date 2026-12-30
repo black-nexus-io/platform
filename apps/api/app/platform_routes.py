@@ -46,6 +46,14 @@ class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+def _record_usage(db: Session, access: TenantAccess, endpoint: str, model: str, input_tokens: int, output_tokens: int, duration_ms: int) -> None:
+    db.execute(text("""INSERT INTO nexus_usage_ledger (id, tenant_id, user_id, api_key_id, endpoint, model, input_tokens, output_tokens, duration_ms)
+        VALUES (:id, :tenant, :user, :key, :endpoint, :model, :input, :output, :duration)"""),
+        {"id": uuid.uuid4(), "tenant": access.tenant_id, "user": access.user_id, "key": access.api_key_id,
+         "endpoint": endpoint, "model": model, "input": input_tokens, "output": output_tokens, "duration": duration_ms})
+    db.commit()
+
+
 def _model_config() -> tuple[str, str, str]:
     import os
 
@@ -92,7 +100,7 @@ async def _ollama_chat(
 
 
 @router.get("/models")
-async def list_models() -> dict[str, Any]:
+async def list_models(access: Annotated[TenantAccess, Depends(get_tenant_access)]) -> dict[str, Any]:
     base_url, default_model, provider = _model_config()
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
@@ -110,17 +118,19 @@ async def list_models() -> dict[str, Any]:
 
 
 @router.post("/chat/completions")
-async def chat_completions(payload: ChatCompletionRequest) -> dict[str, Any]:
+async def chat_completions(payload: ChatCompletionRequest, access: Annotated[TenantAccess, Depends(get_tenant_access)], db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
     if payload.stream:
         raise HTTPException(status_code=501, detail="Streaming responses are not enabled yet")
     _, default_model, _ = _model_config()
     model = payload.model or default_model
+    started = time.perf_counter()
     content, prompt_tokens, completion_tokens = await _ollama_chat(
         [message.model_dump() for message in payload.messages],
         model,
         payload.temperature,
         payload.max_tokens,
     )
+    _record_usage(db, access, "/v1/chat/completions", model, prompt_tokens, completion_tokens, int((time.perf_counter() - started) * 1000))
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -142,7 +152,7 @@ async def chat_completions(payload: ChatCompletionRequest) -> dict[str, Any]:
 
 
 @router.post("/agents/run")
-async def run_agents(payload: AgentRunRequest) -> dict[str, Any]:
+async def run_agents(payload: AgentRunRequest, access: Annotated[TenantAccess, Depends(get_tenant_access)], db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
     _, default_model, _ = _model_config()
     model = payload.model or default_model
     valid_roles = {"researcher", "analyst", "architect", "critic", "writer"}
@@ -151,6 +161,9 @@ async def run_agents(payload: AgentRunRequest) -> dict[str, Any]:
             status_code=422,
             detail=f"Agents must be selected from: {', '.join(sorted(valid_roles))}",
         )
+    started = time.perf_counter()
+    total_input = 0
+    total_output = 0
     results: list[dict[str, str]] = []
     context = payload.task
     prompts = {
@@ -161,7 +174,7 @@ async def run_agents(payload: AgentRunRequest) -> dict[str, Any]:
         "writer": "Produce a clear, actionable final response based on the task and previous agent contributions.",
     }
     for role in payload.agents:
-        output, _, _ = await _ollama_chat(
+        output, input_count, output_count = await _ollama_chat(
             [
                 {
                     "role": "system",
@@ -173,8 +186,11 @@ async def run_agents(payload: AgentRunRequest) -> dict[str, Any]:
             0.3,
             1600,
         )
+        total_input += input_count
+        total_output += output_count
         results.append({"agent": role, "output": output})
         context += f"\n\n[{role.upper()} OUTPUT]\n{output}"
+    _record_usage(db, access, "/v1/agents/run", model, total_input, total_output, int((time.perf_counter() - started) * 1000))
     return {
         "id": str(uuid.uuid4()),
         "status": "completed",
@@ -250,3 +266,15 @@ def revoke_api_key(
     if result is None:
         raise HTTPException(status_code=404, detail="API key not found")
     db.commit()
+
+
+@router.get("/usage")
+def get_usage(access: Annotated[TenantAccess, Depends(get_tenant_access)], db: Annotated[Session, Depends(get_db)]) -> dict[str, Any]:
+    summary = db.execute(text("""SELECT COUNT(*) AS request_count, COALESCE(SUM(input_tokens),0) AS input_tokens,
+        COALESCE(SUM(output_tokens),0) AS output_tokens, COALESCE(SUM(input_tokens+output_tokens),0) AS total_tokens,
+        COALESCE(SUM(duration_ms),0) AS total_duration_ms FROM nexus_usage_ledger WHERE tenant_id=:tenant"""),
+        {"tenant": access.tenant_id}).mappings().one()
+    recent = db.execute(text("""SELECT id, endpoint, model, input_tokens, output_tokens, duration_ms, created_at
+        FROM nexus_usage_ledger WHERE tenant_id=:tenant ORDER BY created_at DESC LIMIT 50"""),
+        {"tenant": access.tenant_id}).mappings().all()
+    return {"summary": dict(summary), "recent": [dict(row) for row in recent], "credit_status": "not_configured", "billing_enabled": False}
