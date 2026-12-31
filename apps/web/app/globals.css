@@ -1305,6 +1305,33 @@ button:disabled {
     font-size: 10px;
     line-height: 1.5;
 }
+.recent-session-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+.recent-session-row .recent-session-item {
+    min-width: 0;
+    flex: 1;
+}
+.recent-session-delete {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 24px;
+    border: 0;
+    background: transparent;
+    color: #666;
+    font-size: 15px;
+    cursor: pointer;
+}
+.recent-session-delete:hover {
+    color: #f5f0e7;
+}
+.recent-session-delete:disabled,
+.recent-session-item:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
 .recent-session-item {
     display: flex;
     width: 100%;

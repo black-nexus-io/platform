@@ -4,6 +4,16 @@ import Image from "next/image";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 type Message = { role: "user" | "assistant"; content: string };
+type RecentSession = {
+  id: string;
+  title: string;
+  kind: "chat" | "war_room";
+  mode?: string;
+  status?: string;
+  created_at: string;
+  updated_at: string;
+  message_count?: number;
+};
 type Model = { id: string; object: string; owned_by: string };
 type ApiKey = {
   id: string;
@@ -146,6 +156,7 @@ export default function HomePage() {
   const [memoryNotice, setMemoryNotice] = useState("");
   const [memoryUndoId, setMemoryUndoId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [task, setTask] = useState("");
 
@@ -161,16 +172,7 @@ export default function HomePage() {
     }>
   >([]);
   const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
-  const [recentSessions, setRecentSessions] = useState<
-    Array<{
-      id: string;
-      task: string;
-      status: string;
-      created_at: string;
-      final_output: string | null;
-      revision_count: number;
-    }>
-  >([]);
+  const [recentSessions, setRecentSessions] = useState<RecentSession[]>([]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryCategory, setMemoryCategory] = useState("preference");
   const [trainingOptIn, setTrainingOptIn] = useState(false);
@@ -284,7 +286,6 @@ export default function HomePage() {
     try {
       const runs = await api("/v1/agents/runs");
       setAgentRuns(runs);
-      setRecentSessions(runs.slice(0, 8));
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Unable to load agent run history",
@@ -292,33 +293,61 @@ export default function HomePage() {
     }
   }, [api]);
 
-  async function openRecentSession(runId: string) {
+  const loadRecentSessions = useCallback(async () => {
+    try {
+      const sessions = await api("/api/v1/sessions");
+      setRecentSessions((sessions ?? []).slice(0, 12));
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Unable to load recent sessions",
+      );
+    }
+  }, [api]);
+
+  async function openRecentSession(sessionId: string) {
     setBusy(true);
     setError("");
     try {
-      const run = await api(`/v1/agents/runs/${runId}`);
+      const session = await api(`/api/v1/sessions/${sessionId}`);
       setTab("chat");
-      setMessages([
-        { role: "user", content: run.task },
-        {
-          role: "assistant",
-          content: run.final_output ?? "This session has no final output.",
-        },
-      ]);
-      if (
-        run.final_output &&
-        (run.final_output.length > 900 || run.final_output.includes("```"))
-      ) {
-        saveArtifact("War Room deliverable", run.final_output);
+      setActiveSessionId(session.kind === "chat" ? session.id : null);
+      if (session.kind === "chat") {
+        setMessages(
+          (session.messages ?? []).map(
+            (message: { role: string; content: string }) => ({
+              role: message.role === "user" ? "user" : "assistant",
+              content: message.content,
+            }),
+          ),
+        );
+        setAgentResults([]);
+      } else {
+        const phases = Array.isArray(session.phases) ? session.phases : [];
+        setMessages([
+          { role: "user", content: session.task },
+          {
+            role: "assistant",
+            content:
+              session.final_output ??
+              "This War Room session has no final output yet.",
+          },
+        ]);
+        setAgentResults(
+          phases.map(
+            (phase: { phase: string; status: string; output: string }) => ({
+              agent: `${phase.phase} · ${phase.status}`,
+              output: phase.output,
+            }),
+          ),
+        );
+        if (
+          session.final_output &&
+          (session.final_output.length > 900 ||
+            session.final_output.includes("```"))
+        ) {
+          saveArtifact("War Room deliverable", session.final_output);
+        }
       }
-      setAgentResults(
-        (run.phases ?? []).map(
-          (phase: { phase: string; status: string; output: string }) => ({
-            agent: `${phase.phase} · ${phase.status}`,
-            output: phase.output,
-          }),
-        ),
-      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to open session");
     } finally {
@@ -326,13 +355,39 @@ export default function HomePage() {
     }
   }
 
+  async function deleteRecentSession(sessionId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/v1/sessions/${sessionId}`, { method: "DELETE" });
+      setRecentSessions((current) =>
+        current.filter((session) => session.id !== sessionId),
+      );
+      if (activeSessionId === sessionId) {
+        setActiveSessionId(null);
+        setMessages([]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to delete session");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     void loadAgentRuns();
+    void loadRecentSessions();
     if (sessionToken || !PRODUCTION_MODE) {
       void loadMemory();
       void loadBilling();
     }
-  }, [loadAgentRuns, loadMemory, loadBilling, sessionToken]);
+  }, [
+    loadAgentRuns,
+    loadRecentSessions,
+    loadMemory,
+    loadBilling,
+    sessionToken,
+  ]);
 
   useEffect(() => {
     if (tab !== "agents") return;
@@ -477,7 +532,7 @@ export default function HomePage() {
             }),
           ),
         );
-        await loadAgentRuns();
+        await Promise.all([loadAgentRuns(), loadRecentSessions()]);
         if (answer.length > 900 || answer.includes("```")) {
           saveArtifact("War Room deliverable", answer);
         }
@@ -493,6 +548,7 @@ export default function HomePage() {
         method: "POST",
         body: JSON.stringify({
           model: selectedModel,
+          session_id: activeSessionId,
           messages: next,
           temperature: quickMode === "deep" ? 0.25 : 0.7,
           max_tokens: quickMode === "deep" ? 4096 : 2048,
@@ -502,6 +558,7 @@ export default function HomePage() {
             ? { "X-Nexus-Zero-Trace": "true" }
             : undefined,
       });
+      if (data.session_id) setActiveSessionId(data.session_id);
       const answer =
         data.choices?.[0]?.message?.content ?? "No response returned.";
       const opensArtifact = answer.length > 900 || answer.includes("```");
@@ -538,6 +595,7 @@ export default function HomePage() {
           setMemoryItems((current) => [saved, ...current]);
         }
       }
+      await loadRecentSessions();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chat request failed");
     } finally {
@@ -567,7 +625,7 @@ export default function HomePage() {
       ) {
         saveArtifact("War Room deliverable", data.final);
       }
-      await loadAgentRuns();
+      await Promise.all([loadAgentRuns(), loadRecentSessions()]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Agent run failed");
     } finally {
@@ -897,7 +955,12 @@ export default function HomePage() {
         <div className="sidebar-label">WORKSPACE</div>
         <button
           className={`nav-item ${tab === "chat" ? "active" : ""}`}
-          onClick={() => setTab("chat")}
+          onClick={() => {
+            setTab("chat");
+            setActiveSessionId(null);
+            setMessages([]);
+            setAgentResults([]);
+          }}
         >
           <span>01</span> New chat
         </button>
@@ -914,18 +977,30 @@ export default function HomePage() {
               Your saved work will appear here.
             </p>
           ) : (
-            recentSessions.map((run) => (
-              <button
-                className="recent-session-item"
-                key={run.id}
-                title={run.task}
-                onClick={() => void openRecentSession(run.id)}
-              >
-                <span
-                  className={`recent-session-dot ${run.status === "completed" ? "complete" : ""}`}
-                />
-                <span>{run.task}</span>
-              </button>
+            recentSessions.map((session) => (
+              <div className="recent-session-row" key={session.id}>
+                <button
+                  className="recent-session-item"
+                  title={session.title}
+                  onClick={() => void openRecentSession(session.id)}
+                  disabled={busy}
+                >
+                  <span
+                    className={`recent-session-dot ${session.kind === "chat" ? "complete" : ""}`}
+                  />
+                  <span>{session.title || "Untitled session"}</span>
+                </button>
+                <button
+                  className="recent-session-delete"
+                  type="button"
+                  aria-label={`Delete ${session.title || "session"}`}
+                  title="Delete session"
+                  onClick={() => void deleteRecentSession(session.id)}
+                  disabled={busy}
+                >
+                  ×
+                </button>
+              </div>
             ))
           )}
         </div>
