@@ -21,8 +21,7 @@ export default function LandingPage() {
     <main className="landing">
       <header className="landing-nav">
         <a className="landing-brand" href="/" aria-label="BLACK NEXUS home">
-          <img src="/black-nexus-mark.svg" alt="BLACK NEXUS mark" />
-          <span>BLACK NEXUS</span>
+          <img src="/black-nexus-lockup.webp" alt="BLACK NEXUS" />
         </a>
         <nav className="landing-links" aria-label="Main navigation">
           <a href="#models">Models</a><a href="#war-room">War Room</a><a href="#api">API</a><a href="#pricing">Pricing</a>
@@ -104,7 +103,7 @@ print(response.choices[0].message.content)`}</code></pre><div className="code-pa
       </section>
 
       <section className="landing-cta"><span className="landing-index">BLACK NEXUS / YOUR INTELLIGENCE LAYER</span><h2>Build with intelligence<br /><em>you can control.</em></h2><a className="landing-launch" href="/studio">LAUNCH STUDIO <span>↗</span></a></section>
-      <footer className="landing-footer"><a className="landing-brand" href="/"><img src="/black-nexus-mark.svg" alt="" /><span>BLACK NEXUS</span></a><span>INDEPENDENT AI INFRASTRUCTURE</span><a href="/studio">STUDIO ↗</a><span>© 2026 BLACK NEXUS</span></footer>
+      <footer className="landing-footer"><a className="landing-brand" href="/" aria-label="BLACK NEXUS home"><img src="/black-nexus-lockup.webp" alt="BLACK NEXUS" /></a><span>INDEPENDENT AI INFRASTRUCTURE</span><a href="/studio">STUDIO ↗</a><span>© {new Date().getFullYear()} BLACK NEXUS</span></footer>
     </main>
   );
 }
