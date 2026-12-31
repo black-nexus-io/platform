@@ -1519,3 +1519,63 @@ button:disabled {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
+
+/* Streaming rationale summary and task affordances. */
+.reasoning-summary {
+    margin: 0 0 14px;
+    border: 1px solid #303030;
+    border-radius: 5px;
+    background: #101010;
+    color: #c9c9c9;
+}
+.reasoning-summary summary {
+    padding: 10px 12px;
+    color: #f0f0f0;
+    cursor: pointer;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+}
+.reasoning-summary > .markdown-body {
+    padding: 0 12px 10px;
+    color: #aaa;
+}
+.quick-examples-grid > button {
+    position: relative;
+    padding-right: 34px;
+}
+.quick-task-arrow {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    color: #a8a8a8;
+    font-size: 16px;
+    transition:
+        transform 0.15s ease,
+        color 0.15s ease;
+}
+.quick-examples-grid > button:hover .quick-task-arrow {
+    color: #fff;
+    transform: translate(2px, -2px);
+}
+.billing-section-label {
+    margin: 0 0 18px;
+    color: #777;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+}
+
+.nexus-tool-indicator {
+    display: inline-flex;
+    align-items: center;
+    margin: 8px 0;
+    padding: 5px 8px;
+    border: 1px solid #454545;
+    border-radius: 3px;
+    background: #151515;
+    color: #d4d4d4;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}

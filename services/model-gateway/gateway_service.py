@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
+from nexus_tools import TOOL_DEFINITIONS, execute_tool
 from pydantic import BaseModel, Field
 
 load_dotenv(override=True)
@@ -25,7 +29,7 @@ class ChatRequest(BaseModel):
     model: str | None = None
     messages: list[Message] = Field(min_length=1, max_length=100)
     temperature: float = Field(default=0.7, ge=0, le=2)
-    max_tokens: int = Field(default=2048, ge=1, le=8192)
+    max_tokens: int = Field(default=1024, ge=1, le=8192)
     stream: bool = False
 
 
@@ -33,6 +37,13 @@ MODEL_ALIASES = {
     "Nexus 1 Pulse": "qwen2.5:3b",
     "Nexus 1 Vector": "gemma3:4b",
     "Nexus 1 Horizon": "llama3.1:8b",
+}
+MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 6144}
+TOOL_LABELS = {
+    "web_search": "WEB SEARCH",
+    "url_fetch": "URL FETCH",
+    "safe_calculator": "SAFE CALCULATOR",
+    "data_analyzer": "DATA ANALYZER",
 }
 
 
@@ -44,6 +55,250 @@ def _config() -> tuple[str, str]:
 
 def _resolve_model(model: str) -> str:
     return MODEL_ALIASES.get(model, model)
+
+
+def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
+    return {
+        "temperature": temperature,
+        "num_predict": max_tokens,
+        "num_ctx": MODEL_CONTEXT.get(model, 4096),
+    }
+
+
+def _tool_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
+    calls = message.get("tool_calls", [])
+    return (
+        [
+            call
+            for call in calls
+            if isinstance(call, dict) and isinstance(call.get("function"), dict)
+        ]
+        if isinstance(calls, list)
+        else []
+    )
+
+
+async def _complete_with_tools(
+    messages: list[dict[str, Any]],
+    local_model: str,
+    model: str,
+    temperature: float,
+    max_tokens: int,
+) -> tuple[str, dict[str, int], list[str]]:
+    base, _ = _config()
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    tool_events: list[str] = []
+    working = list(messages)
+    if working and working[0].get("role") == "system":
+        working[0]["content"] += (
+            "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs."
+        )
+    try:
+        async with httpx.AsyncClient(timeout=240) as client:
+            for _ in range(5):
+                response = await client.post(
+                    f"{base}/api/chat",
+                    json={
+                        "model": local_model,
+                        "messages": working,
+                        "tools": TOOL_DEFINITIONS,
+                        "stream": False,
+                        "keep_alive": "30m",
+                        "options": _options(model, temperature, max_tokens),
+                    },
+                )
+                response.raise_for_status()
+                payload = response.json()
+                usage["prompt_tokens"] += int(payload.get("prompt_eval_count", 0))
+                usage["completion_tokens"] += int(payload.get("eval_count", 0))
+                message = payload.get("message", {})
+                calls = _tool_calls(message)
+                if not calls:
+                    content = message.get("content")
+                    if not isinstance(content, str):
+                        raise HTTPException(
+                            status_code=502, detail="Model returned an invalid response"
+                        )
+                    return content, usage, tool_events
+                working.append(
+                    {
+                        "role": "assistant",
+                        "content": message.get("content", ""),
+                        "tool_calls": calls,
+                    }
+                )
+                for call in calls:
+                    fn = call["function"]
+                    name = str(fn.get("name", ""))
+                    arguments = fn.get("arguments", {})
+                    if not isinstance(arguments, dict):
+                        arguments = {}
+                    tool_events.append(TOOL_LABELS.get(name, "TOOL"))
+                    result = await execute_tool(name, arguments)
+                    working.append(
+                        {
+                            "role": "tool",
+                            "tool_name": name,
+                            "content": json.dumps(result, ensure_ascii=False)[:14000],
+                        }
+                    )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status_code=503, detail="Self-hosted model runtime unavailable"
+        ) from exc
+    raise HTTPException(status_code=502, detail="Model exceeded the maximum tool-call rounds")
+
+
+async def _stream_once(
+    messages: list[dict[str, Any]],
+    local_model: str,
+    model: str,
+    temperature: float,
+    max_tokens: int,
+    stats: dict[str, Any],
+) -> AsyncIterator[str]:
+    base, _ = _config()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
+            async with client.stream(
+                "POST",
+                f"{base}/api/chat",
+                json={
+                    "model": local_model,
+                    "messages": messages,
+                    "tools": TOOL_DEFINITIONS,
+                    "stream": True,
+                    "keep_alive": "30m",
+                    "options": _options(model, temperature, max_tokens),
+                },
+            ) as response:
+                response.raise_for_status()
+                async for line in response.aiter_lines():
+                    if not line.strip():
+                        continue
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    message = item.get("message", {})
+                    piece = message.get("content")
+                    if isinstance(piece, str) and piece:
+                        yield piece
+                    calls = _tool_calls(message)
+                    if calls:
+                        stats["tool_calls"] = calls
+                    stats["prompt_tokens"] = int(
+                        item.get("prompt_eval_count", stats.get("prompt_tokens", 0))
+                    )
+                    stats["completion_tokens"] = int(
+                        item.get("eval_count", stats.get("completion_tokens", 0))
+                    )
+                    if item.get("done"):
+                        stats["done"] = True
+    except httpx.HTTPError as exc:
+        stats["error"] = "Self-hosted model runtime unavailable"
+        raise HTTPException(
+            status_code=503, detail="Self-hosted model runtime unavailable"
+        ) from exc
+
+
+def _chunk(
+    identifier: str,
+    created: int,
+    model: str,
+    delta: dict[str, Any],
+    finish: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> str:
+    choice: dict[str, Any] = {"index": 0, "delta": delta, "finish_reason": finish}
+    item: dict[str, Any] = {
+        "id": identifier,
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+        "choices": [choice],
+    }
+    if extra:
+        item.update(extra)
+    return "data: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+
+
+async def _stream_response(
+    payload: ChatRequest, model: str, local_model: str
+) -> AsyncIterator[str]:
+    identifier = f"chatcmpl-{uuid.uuid4().hex}"
+    created = int(time.time())
+    messages = [item.model_dump() for item in payload.messages]
+    if not any(item["role"] == "system" for item in messages):
+        messages.insert(
+            0,
+            {
+                "role": "system",
+                "content": "You are a helpful BLACK NEXUS assistant. Use available Nexus Tools when they materially improve accuracy. Cite source URLs when using web search or URL fetch. For Vector and Horizon, provide a brief high-level rationale summary and verification checks only; never reveal hidden chain-of-thought.",
+            },
+        )
+    messages[0]["content"] += (
+        "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs. For Vector and Horizon, provide a concise high-level rationale summary and verification checks only; never reveal hidden chain-of-thought."
+    )
+    stats: dict[str, Any] = {}
+    yield _chunk(identifier, created, model, {"role": "assistant"})
+    async for piece in _stream_once(
+        messages, local_model, model, payload.temperature, payload.max_tokens, stats
+    ):
+        yield _chunk(identifier, created, model, {"content": piece})
+    calls = stats.get("tool_calls", [])
+    total_prompt = int(stats.get("prompt_tokens", 0))
+    total_completion = int(stats.get("completion_tokens", 0))
+    rounds = 0
+    while calls and rounds < 4:
+        rounds += 1
+        messages.append({"role": "assistant", "content": "", "tool_calls": calls})
+        for call in calls:
+            fn = call["function"]
+            name = str(fn.get("name", ""))
+            arguments = fn.get("arguments", {})
+            if not isinstance(arguments, dict):
+                arguments = {}
+            label = TOOL_LABELS.get(name, "TOOL")
+            yield _chunk(identifier, created, model, {"content": f"\n[TOOL: {label}]\n"})
+            result = await execute_tool(name, arguments)
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_name": name,
+                    "content": json.dumps(result, ensure_ascii=False)[:14000],
+                }
+            )
+        stats = {}
+        async for piece in _stream_once(
+            messages, local_model, model, payload.temperature, payload.max_tokens, stats
+        ):
+            yield _chunk(identifier, created, model, {"content": piece})
+        total_prompt += int(stats.get("prompt_tokens", 0))
+        total_completion += int(stats.get("completion_tokens", 0))
+        calls = stats.get("tool_calls", [])
+    if calls:
+        yield _chunk(
+            identifier,
+            created,
+            model,
+            {"content": "\nTool execution stopped after the safety limit."},
+        )
+    yield _chunk(
+        identifier,
+        created,
+        model,
+        {},
+        "stop",
+        {
+            "usage": {
+                "prompt_tokens": total_prompt,
+                "completion_tokens": total_completion,
+                "total_tokens": total_prompt + total_completion,
+            }
+        },
+    )
+    yield "data: [DONE]\n\n"
 
 
 @app.get("/health")
@@ -82,38 +337,27 @@ async def models() -> dict[str, Any]:
 
 
 @app.post("/v1/chat/completions")
-async def chat(payload: ChatRequest) -> dict[str, Any]:
-    if payload.stream:
-        raise HTTPException(status_code=501, detail="Streaming is not enabled in the local gateway")
+async def chat(payload: ChatRequest) -> Any:
     base, default = _config()
     model = payload.model or default
     local_model = _resolve_model(model)
-    try:
-        async with httpx.AsyncClient(timeout=180) as client:
-            response = await client.post(
-                f"{base}/api/chat",
-                json={
-                    "model": local_model,
-                    "messages": [item.model_dump() for item in payload.messages],
-                    "stream": False,
-                    "keep_alive": "10m",
-                    "options": {
-                        "temperature": payload.temperature,
-                        "num_predict": payload.max_tokens,
-                    },
-                },
-            )
-            response.raise_for_status()
-        data = response.json()
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=503, detail="Self-hosted model runtime unavailable"
-        ) from exc
-    content = data.get("message", {}).get("content")
-    if not isinstance(content, str):
-        raise HTTPException(status_code=502, detail="Model returned an invalid response")
-    prompt_tokens = int(data.get("prompt_eval_count", 0))
-    completion_tokens = int(data.get("eval_count", 0))
+    if model not in MODEL_ALIASES:
+        raise HTTPException(status_code=400, detail="Unsupported NEXUS model")
+    if payload.stream:
+        return StreamingResponse(
+            _stream_response(payload, model, local_model),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+    content, usage, tool_events = await _complete_with_tools(
+        [item.model_dump() for item in payload.messages],
+        local_model,
+        model,
+        payload.temperature,
+        payload.max_tokens,
+    )
+    if tool_events:
+        content = "".join(f"[TOOL: {label}]\n" for label in tool_events) + content
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",
@@ -126,9 +370,6 @@ async def chat(payload: ChatRequest) -> dict[str, Any]:
                 "finish_reason": "stop",
             }
         ],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        },
+        "usage": {**usage, "total_tokens": usage["prompt_tokens"] + usage["completion_tokens"]},
+        "tool_events": tool_events,
     }

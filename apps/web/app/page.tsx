@@ -102,6 +102,8 @@ function MarkdownMessage({ content }: { content: string }) {
       blocks.push({ kind: "list", value: line.replace(/^\s*[-*+]\s+/, "") });
     else if (/^\s*\d+\.\s+/.test(line))
       blocks.push({ kind: "list", value: line.replace(/^\s*\d+\.\s+/, "") });
+    else if (/^\[TOOL: [A-Z ]+\]$/.test(line.trim()))
+      blocks.push({ kind: "tool", value: line.trim() });
     else if (line.trim()) blocks.push({ kind: "paragraph", value: line });
     else blocks.push({ kind: "space", value: "" });
   }
@@ -119,6 +121,10 @@ function MarkdownMessage({ content }: { content: string }) {
           <div className="markdown-list-item" key={index}>
             • {inline(block.value)}
           </div>
+        ) : block.kind === "tool" ? (
+          <span className="nexus-tool-indicator" key={index}>
+            {block.value}
+          </span>
         ) : block.kind === "paragraph" ? (
           <p key={index}>{inline(block.value)}</p>
         ) : (
@@ -126,6 +132,29 @@ function MarkdownMessage({ content }: { content: string }) {
         ),
       )}
     </div>
+  );
+}
+
+function AssistantMessage({ content }: { content: string }) {
+  const marker = content.search(/^### THOUGHT PROCESS\s*$/im);
+  if (marker < 0) return <MarkdownMessage content={content} />;
+  const before = content.slice(0, marker).trim();
+  const remainder = content
+    .slice(marker)
+    .replace(/^### THOUGHT PROCESS\s*\n/i, "");
+  const answerIndex = remainder.search(/^### ANSWER\s*$/im);
+  if (answerIndex < 0) return <MarkdownMessage content={content} />;
+  const summary = remainder.slice(0, answerIndex).trim();
+  const answer = remainder.slice(answerIndex).replace(/^### ANSWER\s*\n/i, "");
+  return (
+    <>
+      {before && <MarkdownMessage content={before} />}
+      <details className="reasoning-summary">
+        <summary>THOUGHT PROCESS</summary>
+        <MarkdownMessage content={summary} />
+      </details>
+      <MarkdownMessage content={answer} />
+    </>
   );
 }
 
@@ -514,16 +543,16 @@ export default function HomePage() {
         const result = await runWarRoomStream(text);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
-        setMessages([
-          ...next,
-          {
-            role: "assistant",
-            content:
-              answer.length > 900 || answer.includes("```")
-                ? "Your War Room deliverable is ready in Live Artifact. Open the panel to review the full result and versions."
-                : answer,
-          },
-        ]);
+        const reasoning = answer.match(
+          /^### THOUGHT PROCESS\s*\n([\s\S]*?)\n### ANSWER\s*\n/i,
+        );
+        const visibleAnswer =
+          answer.length > 900 || answer.includes("```")
+            ? reasoning
+              ? `### THOUGHT PROCESS\n${reasoning[1]}\n### ANSWER\nThe complete War Room deliverable is ready in Live Artifact.`
+              : "Your War Room deliverable is ready in Live Artifact. Open the panel to review the full result and versions."
+            : answer;
+        setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         setAgentResults(
           (result.phases ?? []).map(
             (phase: { phase: string; status: string; output: string }) => ({
@@ -532,7 +561,15 @@ export default function HomePage() {
             }),
           ),
         );
-        await Promise.all([loadAgentRuns(), loadRecentSessions()]);
+        await Promise.all([
+          loadAgentRuns(),
+          loadRecentSessions(),
+          loadMemory(),
+        ]);
+        if (result.revision_count > 0 && trainingOptIn)
+          setMemoryNotice(
+            "Self-correction DPO pair saved to Training Data Vault",
+          );
         if (answer.length > 900 || answer.includes("```")) {
           saveArtifact("War Room deliverable", answer);
         }
@@ -544,34 +581,98 @@ export default function HomePage() {
           : quickMode === "deep"
             ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
             : model;
-      const data = await api("/v1/chat/completions", {
+      const headers = new Headers({ "Content-Type": "application/json" });
+      const token = window.localStorage.getItem("nexus_session");
+      if (token) headers.set("Authorization", `Bearer ${token}`);
+      else if (!PRODUCTION_MODE) {
+        headers.set("X-Tenant-ID", TENANT_ID);
+        headers.set("X-Dev-User-ID", USER_ID);
+      }
+      if (quickMode === "zero-trace") headers.set("X-Nexus-Zero-Trace", "true");
+      const response = await fetch(`${API_BASE}/v1/chat/completions`, {
         method: "POST",
+        headers,
+        cache: "no-store",
         body: JSON.stringify({
           model: selectedModel,
           session_id: activeSessionId,
           messages: next,
           temperature: quickMode === "deep" ? 0.25 : 0.7,
-          max_tokens: quickMode === "deep" ? 4096 : 2048,
+          max_tokens:
+            quickMode === "fast" ? 512 : quickMode === "deep" ? 2048 : 1024,
+          stream: true,
         }),
-        headers:
-          quickMode === "zero-trace"
-            ? { "X-Nexus-Zero-Trace": "true" }
-            : undefined,
       });
-      if (data.session_id) setActiveSessionId(data.session_id);
-      const answer =
-        data.choices?.[0]?.message?.content ?? "No response returned.";
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(
+          data?.detail ?? `Chat request failed (${response.status})`,
+        );
+      }
+      if (!response.body)
+        throw new Error("Streaming is unavailable in this browser");
+      setMessages([...next, { role: "assistant", content: "" }]);
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let answer = "";
+      let streamSessionId: string | null = null;
+      let streamError = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          const eventName = frame.match(/^event: (.+)$/m)?.[1];
+          const dataLine = frame
+            .split("\n")
+            .find((line) => line.startsWith("data: "));
+          if (!dataLine) continue;
+          const raw = dataLine.slice(6);
+          if (raw === "[DONE]") continue;
+          let data: {
+            session_id?: string;
+            detail?: string;
+            choices?: Array<{ delta?: { content?: string } }>;
+          };
+          try {
+            data = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+          if (eventName === "nexus") {
+            if (typeof data.session_id === "string") {
+              streamSessionId = data.session_id;
+              setActiveSessionId(streamSessionId);
+            }
+            continue;
+          }
+          if (eventName === "error") {
+            streamError = String(data.detail ?? "NEXUS streaming failed");
+            continue;
+          }
+          const delta = data.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta) {
+            answer += delta;
+            setMessages([...next, { role: "assistant", content: answer }]);
+          }
+        }
+        if (done) break;
+      }
+      if (streamError) throw new Error(streamError);
+      if (streamSessionId) setActiveSessionId(streamSessionId);
+      if (!answer.trim())
+        throw new Error("The model returned an empty response");
       const opensArtifact = answer.length > 900 || answer.includes("```");
-      setMessages([
-        ...next,
-        {
-          role: "assistant",
-          content: opensArtifact
-            ? "Your deliverable is ready in Live Artifact. Open the panel to review the complete result."
-            : answer,
-        },
-      ]);
       if (opensArtifact) {
+        const reasoning = answer.match(
+          /^### THOUGHT PROCESS\s*\n([\s\S]*?)\n### ANSWER\s*\n/i,
+        );
+        const visibleAnswer = reasoning
+          ? `### THOUGHT PROCESS\n${reasoning[1]}\n### ANSWER\nThe complete deliverable is ready in Live Artifact.`
+          : "Your deliverable is ready in Live Artifact. Open the panel to review the complete result.";
+        setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         saveArtifact(
           answer.includes("```") ? "Code artifact" : "Generated document",
           answer,
@@ -625,7 +726,11 @@ export default function HomePage() {
       ) {
         saveArtifact("War Room deliverable", data.final);
       }
-      await Promise.all([loadAgentRuns(), loadRecentSessions()]);
+      await Promise.all([loadAgentRuns(), loadRecentSessions(), loadMemory()]);
+      if (data.revision_count > 0 && trainingOptIn)
+        setMemoryNotice(
+          "Self-correction DPO pair saved to Training Data Vault",
+        );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Agent run failed");
     } finally {
@@ -1102,7 +1207,7 @@ export default function HomePage() {
                       {message.role === "user" ? "YOU" : "NEXUS"}
                     </div>
                     <div className="message-content">
-                      <MarkdownMessage content={message.content} />
+                      <AssistantMessage content={message.content} />
                     </div>
                     {message.role === "assistant" && (
                       <div className="message-feedback">
@@ -1257,6 +1362,9 @@ export default function HomePage() {
                   >
                     <span>FAST</span>
                     <strong>Turn an idea into a brief</strong>
+                    <span className="quick-task-arrow" aria-hidden="true">
+                      ↗
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1273,6 +1381,9 @@ export default function HomePage() {
                   >
                     <span>DEEP REASONING</span>
                     <strong>Analyze a difficult problem</strong>
+                    <span className="quick-task-arrow" aria-hidden="true">
+                      ↗
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -1285,6 +1396,9 @@ export default function HomePage() {
                   >
                     <span>WAR ROOM</span>
                     <strong>Build an execution plan</strong>
+                    <span className="quick-task-arrow" aria-hidden="true">
+                      ↗
+                    </span>
                   </button>
                 </div>
                 <div className="active-memory-indicator">
@@ -1588,7 +1702,7 @@ export default function HomePage() {
           <div className="tool-page">
             <div className="tool-heading">
               <p className="eyebrow">NEXUS BILLING / CREDITS</p>
-              <h1>Account balance.</h1>
+              <h1>Billing &amp; Usage.</h1>
               <p>
                 Manage prepaid inference credits and continue to secure Whop
                 checkout.
@@ -1639,7 +1753,7 @@ export default function HomePage() {
           <div className="tool-page billing-usage-metrics">
             <div className="tool-heading">
               <p className="eyebrow">NEXUS API / ACCOUNT METRICS</p>
-              <h1>Usage & billing.</h1>
+              <p className="billing-section-label">ACCOUNT ACTIVITY</p>
               <p>
                 Track inference activity, token consumption and request duration
                 across your tenant.
