@@ -1263,3 +1263,146 @@ button:disabled {
     padding: 10px;
     margin-top: 8px;
 }
+
+/* Workspace refinement: wider content, quieter navigation and premium task shortcuts. */
+.nexus-sidebar {
+    background: #000;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #292929 transparent;
+}
+.nexus-brand img {
+    mix-blend-mode: lighten;
+}
+.tool-page {
+    width: min(1040px, calc(100% - 72px));
+}
+.sidebar-account-plan {
+    margin-top: 7px;
+    color: #777;
+    font-size: 8px;
+    letter-spacing: 0.1em;
+}
+.recent-sessions {
+    margin: 16px 0 4px;
+    padding: 13px 10px 8px;
+    border-top: 1px solid #1d1d1d;
+    border-bottom: 1px solid #1d1d1d;
+    max-height: 250px;
+    overflow-y: auto;
+}
+.recent-sessions-heading,
+.quick-examples-heading {
+    margin-bottom: 9px;
+    color: #696969;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+}
+.recent-sessions-empty {
+    margin: 0 0 8px;
+    color: #555;
+    font-size: 10px;
+    line-height: 1.5;
+}
+.recent-session-item {
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 2px;
+    border: 0;
+    background: transparent;
+    color: #929292;
+    text-align: left;
+    font-size: 10px;
+    line-height: 1.45;
+    cursor: pointer;
+}
+.recent-session-item:hover {
+    color: #f5f0e7;
+}
+.recent-session-item > span:last-child {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+.recent-session-dot {
+    flex: 0 0 5px;
+    width: 5px;
+    height: 5px;
+    margin-top: 4px;
+    border-radius: 50%;
+    background: #777;
+}
+.recent-session-dot.complete {
+    background: #c8a98e;
+    box-shadow: 0 0 8px #c8a98e55;
+}
+.quick-examples {
+    padding: 13px 0 2px;
+}
+.quick-examples-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+}
+.quick-examples-grid button {
+    display: flex;
+    min-height: 62px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 11px 12px;
+    border: 1px solid #292929;
+    border-radius: 5px;
+    background: #0d0d0d;
+    color: #ddd;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        border-color 0.16s,
+        background 0.16s;
+}
+.quick-examples-grid button:hover {
+    border-color: #766657;
+    background: #171411;
+}
+.quick-examples-grid button span {
+    color: #a58e79;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+.quick-examples-grid button strong {
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.active-memory-indicator {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    color: #6e6e6e;
+    font-size: 8px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+}
+.active-memory-indicator .status-dot {
+    width: 5px;
+    height: 5px;
+    background: #b59b83;
+}
+@media (max-width: 760px) {
+    .tool-page {
+        width: calc(100% - 36px);
+    }
+    .quick-examples-grid {
+        grid-template-columns: 1fr;
+    }
+    .recent-sessions {
+        max-height: 170px;
+    }
+}

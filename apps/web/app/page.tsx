@@ -105,6 +105,16 @@ export default function HomePage() {
     }>
   >([]);
   const [memoryItems, setMemoryItems] = useState<MemoryItem[]>([]);
+  const [recentSessions, setRecentSessions] = useState<
+    Array<{
+      id: string;
+      task: string;
+      status: string;
+      created_at: string;
+      final_output: string | null;
+      revision_count: number;
+    }>
+  >([]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [memoryCategory, setMemoryCategory] = useState("preference");
   const [trainingOptIn, setTrainingOptIn] = useState(false);
@@ -216,13 +226,57 @@ export default function HomePage() {
 
   const loadAgentRuns = useCallback(async () => {
     try {
-      setAgentRuns(await api("/v1/agents/runs"));
+      const runs = await api("/v1/agents/runs");
+      setAgentRuns(runs);
+      setRecentSessions(runs.slice(0, 8));
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Unable to load agent run history",
       );
     }
   }, [api]);
+
+  async function openRecentSession(runId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      const run = await api(`/v1/agents/runs/${runId}`);
+      setTab("chat");
+      setMessages([
+        { role: "user", content: run.task },
+        {
+          role: "assistant",
+          content: run.final_output ?? "This session has no final output.",
+        },
+      ]);
+      if (
+        run.final_output &&
+        (run.final_output.length > 900 || run.final_output.includes("```"))
+      ) {
+        saveArtifact("War Room deliverable", run.final_output);
+      }
+      setAgentResults(
+        (run.phases ?? []).map(
+          (phase: { phase: string; status: string; output: string }) => ({
+            agent: `${phase.phase} · ${phase.status}`,
+            output: phase.output,
+          }),
+        ),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to open session");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadAgentRuns();
+    if (sessionToken || !PRODUCTION_MODE) {
+      void loadMemory();
+      void loadBilling();
+    }
+  }, [loadAgentRuns, loadMemory, loadBilling, sessionToken]);
 
   useEffect(() => {
     if (tab !== "agents") return;
@@ -277,7 +331,11 @@ export default function HomePage() {
       final: string;
       phases: Array<{ phase: string; status: string; output: string }>;
       revision_count: number;
-      usage?: { input_tokens: number; output_tokens: number; duration_ms: number };
+      usage?: {
+        input_tokens: number;
+        output_tokens: number;
+        duration_ms: number;
+      };
     } | null = null;
     while (true) {
       const { value, done } = await reader.read();
@@ -775,6 +833,28 @@ export default function HomePage() {
         >
           <span>02</span> Agent teams
         </button>
+        <div className="recent-sessions">
+          <div className="recent-sessions-heading">RECENT SESSIONS</div>
+          {recentSessions.length === 0 ? (
+            <p className="recent-sessions-empty">
+              Your saved work will appear here.
+            </p>
+          ) : (
+            recentSessions.map((run) => (
+              <button
+                className="recent-session-item"
+                key={run.id}
+                title={run.task}
+                onClick={() => void openRecentSession(run.id)}
+              >
+                <span
+                  className={`recent-session-dot ${run.status === "completed" ? "complete" : ""}`}
+                />
+                <span>{run.task}</span>
+              </button>
+            ))
+          )}
+        </div>
         <div className="sidebar-label platform-label">DEVELOPER</div>
         <button
           className={`nav-item ${tab === "keys" ? "active" : ""}`}
@@ -807,7 +887,10 @@ export default function HomePage() {
         <div className="sidebar-account">
           <div className="sidebar-account-label">SIGNED IN</div>
           <div className="sidebar-account-email" title={signedInEmail}>
-            {signedInEmail || "Development session"}
+            {signedInEmail || "Local workspace"}
+          </div>
+          <div className="sidebar-account-plan">
+            {balance.toLocaleString()} CREDITS AVAILABLE
           </div>
           {sessionToken && (
             <button className="sign-out-button" onClick={signOut}>
@@ -1005,6 +1088,60 @@ export default function HomePage() {
                 placeholder="Ask anything. Build something. Solve a problem..."
                 rows={3}
               />
+              <div className="quick-examples">
+                <div className="quick-examples-heading">START WITH A TASK</div>
+                <div className="quick-examples-grid">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrompt(
+                        "Summarize this idea into a clear, actionable one-page brief: [describe your idea].",
+                      );
+                      setQuickMode("fast");
+                      setModel(
+                        models.find((item) => /pulse/i.test(item.id))?.id ??
+                          model,
+                      );
+                    }}
+                  >
+                    <span>FAST</span>
+                    <strong>Turn an idea into a brief</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrompt(
+                        "Analyze this problem deeply. Compare possible approaches, assumptions, risks and recommend a practical solution: [describe the problem].",
+                      );
+                      setQuickMode("deep");
+                      setModel(
+                        models.find((item) => /vector/i.test(item.id))?.id ??
+                          model,
+                      );
+                    }}
+                  >
+                    <span>DEEP REASONING</span>
+                    <strong>Analyze a difficult problem</strong>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrompt(
+                        "Create a complete execution plan for this objective, challenge it, revise weaknesses and deliver the final result: [describe the objective].",
+                      );
+                      setQuickMode("war-room");
+                    }}
+                  >
+                    <span>WAR ROOM</span>
+                    <strong>Build an execution plan</strong>
+                  </button>
+                </div>
+                <div className="active-memory-indicator">
+                  <span className="status-dot" /> {memoryItems.length} SAVED
+                  CONTEXT{memoryItems.length === 1 ? "" : "S"} AVAILABLE TO
+                  NEXUS
+                </div>
+              </div>
               <div className="composer-footer">
                 <label className="model-select-label">
                   MODEL{" "}
