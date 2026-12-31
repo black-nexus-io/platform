@@ -1002,10 +1002,10 @@ export default function HomePage() {
       <main className="auth-shell">
         <section className="auth-panel">
           <Image
-            src="/black-nexus-lockup.webp"
+            src="/black-nexus-logo.png"
             alt="BLACK NEXUS"
             width={600}
-            height={338}
+            height={183}
             priority
             unoptimized
           />
@@ -1083,10 +1083,10 @@ export default function HomePage() {
       <aside className="nexus-sidebar">
         <a className="nexus-brand" href="/" aria-label="BLACK NEXUS home">
           <Image
-            src="/black-nexus-lockup.webp"
+            src="/black-nexus-logo.png"
             alt="BLACK NEXUS"
             width={600}
-            height={338}
+            height={183}
             priority
             unoptimized
           />
@@ -1702,8 +1702,10 @@ export default function HomePage() {
               <p className="eyebrow">NEXUS API / ACCESS MANAGEMENT</p>
               <h1>Your API keys.</h1>
               <p>
-                Create and revoke credentials for applications using BLACK NEXUS
-                models and agents. A new key is displayed only once.
+                BLACK NEXUS Sovereign API · Standard SDK Drop-in. Create and revoke
+                credentials for applications using BLACK NEXUS models and agents.
+                Model inference runs on our self-hosted infrastructure, with no
+                external AI provider dependency. A new key is displayed only once.
               </p>
             </div>
             <form className="key-create-form" onSubmit={createKey}>

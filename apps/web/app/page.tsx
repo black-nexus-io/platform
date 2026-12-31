@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 
 const plans = [
@@ -21,7 +22,7 @@ export default function LandingPage() {
     <main className="landing">
       <header className="landing-nav">
         <a className="landing-brand" href="/" aria-label="BLACK NEXUS home">
-          <img src="/black-nexus-lockup.webp" alt="BLACK NEXUS" />
+          <Image src="/black-nexus-logo.png" alt="BLACK NEXUS" width={600} height={183} />
         </a>
         <nav className="landing-links" aria-label="Main navigation">
           <a href="#models">Models</a><a href="#war-room">War Room</a><a href="#api">API</a><a href="#pricing">Pricing</a>
@@ -36,7 +37,7 @@ export default function LandingPage() {
         <div className="landing-hero-grid" aria-hidden="true" />
         <div className="landing-kicker"><span /> INDEPENDENT INTELLIGENCE INFRASTRUCTURE</div>
         <h1>Sovereign AI Infrastructure <em>&amp;</em> Multi-Agent Intelligence.</h1>
-        <p className="landing-lede">BLACK NEXUS brings self-hosted models, an autonomous War Room with built-in self-critique, and an OpenAI-compatible API into one controlled platform.</p>
+        <p className="landing-lede">BLACK NEXUS combines self-hosted models, autonomous multi-agent orchestration and the BLACK NEXUS Sovereign API · Standard SDK Drop-in. All model inference runs on our self-hosted infrastructure, with no external AI provider dependency.</p>
         <div className="landing-hero-actions">
           <a className="landing-launch" href="/studio">LAUNCH STUDIO <span>↗</span></a>
           <a className="landing-secondary" href="#war-room">EXPLORE THE SYSTEM <span>↓</span></a>
@@ -73,13 +74,13 @@ export default function LandingPage() {
       </section>
 
       <section className="landing-section api-section" id="api">
-        <div className="landing-section-head"><span className="landing-index">04 / FOR DEVELOPERS</span><h2>NEXUS <em>API</em></h2><p>Integrate BLACK NEXUS using a familiar OpenAI-compatible chat completions interface.</p></div>
+        <div className="landing-section-head"><span className="landing-index">04 / FOR DEVELOPERS</span><h2>NEXUS <em>API</em></h2><p>BLACK NEXUS Sovereign API · Standard SDK Drop-in. Familiar SDK integration; inference stays on our self-hosted infrastructure, with no external AI provider dependency.</p></div>
         <div className="api-code-panel"><div className="code-panel-head"><span>REQUEST / CHAT COMPLETIONS</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-curl")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-curl">{`curl https://blacknexus.io/v1/chat/completions \\\n  -H "Authorization: Bearer nx_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{
     "model": "nexus-1-pulse",
     "messages": [
       {"role": "user", "content": "Hello, Nexus."}
     ]
-  }'`}</code></pre><div className="code-divider" /><div className="code-panel-head code-python-head"><span>PYTHON / OPENAI SDK</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-python")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-python">{`from openai import OpenAI
+  }'`}</code></pre><div className="code-divider" /><div className="code-panel-head code-python-head"><span>PYTHON / STANDARD SDK</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-python")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-python">{`from openai import OpenAI
 
 client = OpenAI(
     base_url="https://blacknexus.io/v1",
@@ -103,7 +104,7 @@ print(response.choices[0].message.content)`}</code></pre><div className="code-pa
       </section>
 
       <section className="landing-cta"><span className="landing-index">BLACK NEXUS / YOUR INTELLIGENCE LAYER</span><h2>Build with intelligence<br /><em>you can control.</em></h2><a className="landing-launch" href="/studio">LAUNCH STUDIO <span>↗</span></a></section>
-      <footer className="landing-footer"><a className="landing-brand" href="/" aria-label="BLACK NEXUS home"><img src="/black-nexus-lockup.webp" alt="BLACK NEXUS" /></a><span>INDEPENDENT AI INFRASTRUCTURE</span><a href="/studio">STUDIO ↗</a><span>© {new Date().getFullYear()} BLACK NEXUS</span></footer>
+      <footer className="landing-footer"><a className="landing-brand" href="/" aria-label="BLACK NEXUS home"><Image src="/black-nexus-logo.png" alt="BLACK NEXUS" width={600} height={183} /></a><span>INDEPENDENT AI INFRASTRUCTURE</span><a href="/studio">STUDIO ↗</a><span>© {new Date().getFullYear()} BLACK NEXUS</span></footer>
     </main>
   );
 }

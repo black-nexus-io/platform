@@ -891,6 +891,8 @@ button:disabled {
     height: auto;
     object-fit: contain;
     margin: 0 auto 28px;
+    background: #000000;
+    mix-blend-mode: lighten;
 }
 .auth-panel h1 {
     font:
@@ -1644,7 +1646,7 @@ button:disabled {
 .landing { min-height: 100vh; overflow: hidden; background: #000; color: #fff; }
 .landing-nav { position: sticky; top: 0; z-index: 20; min-height: 76px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; padding: 0 clamp(22px, 5vw, 76px); border-bottom: 1px solid #202020; background: rgba(0,0,0,.94); backdrop-filter: blur(18px); }
 .landing-brand { display: inline-flex; align-items: center; gap: 12px; width: fit-content; color: #fff; text-decoration: none; font-size: 11px; font-weight: 700; letter-spacing: .2em; }
-.landing-brand img { display: block; width: 190px; height: auto; max-height: 42px; object-fit: contain; background: #000; mix-blend-mode: lighten; }
+.landing-brand img { display: block; width: 190px; height: auto; max-height: 42px; object-fit: contain; background: #000000; mix-blend-mode: lighten; }
 .landing-links { display: flex; align-items: center; gap: clamp(18px, 3vw, 42px); }
 .landing-links a,.landing-signin,.landing-footer>a:not(.landing-brand) { color: #aaa; text-decoration: none; font-size: 10px; letter-spacing: .08em; transition: color .2s; }
 .landing-links a:hover,.landing-signin:hover,.landing-footer a:hover { color: #fff; }
@@ -1665,10 +1667,12 @@ button:disabled {
 .landing-secondary span { margin-left: 10px; color: #fff; }
 .landing-hero-foot { width: 100%; display: flex; justify-content: space-between; gap: 15px; margin-top: auto; padding-top: 80px; color: #666; font-size: 8px; }
 .landing-section { max-width: 1440px; margin: 0 auto; padding: 130px clamp(24px, 8vw, 116px); scroll-margin-top: 76px; }
-.landing-section-head { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; margin-bottom: 56px; }
+.landing-section-head { width: 100%; max-width: 1208px; display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 18px; margin: 0 auto 56px; }
 .landing-index { padding-top: 12px; }
 .landing-section-head h2 { margin: 0; font: 500 clamp(40px,5.2vw,70px)/1.03 "Space Grotesk",Arial,sans-serif; letter-spacing: -.065em; }
-.landing-section-head>p { max-width: 650px; margin: 0; color: #9ca3af; font-size: 13px; line-height: 1.8; }
+.landing-section-head>p { max-width: 650px; margin: 0; color: #9CA3AF; font-size: 13px; line-height: 1.8; }
+.landing-lede,.model-card>p:not(.model-role),.capability-list p,.pricing-detail,.war-stage-detail p,.api-code-panel .code-panel-foot { color: #9CA3AF; }
+.api-code-panel .code-panel-head { color: #9CA3AF; }
 .war-room-section { max-width: none; background: #050505; border-bottom: 1px solid #1b1b1b; }
 .war-room-section>.landing-section-head,.war-room-console { max-width: 1208px; margin-left: auto; margin-right: auto; }
 .war-room-console { border: 1px solid #303030; background: #080808; }
