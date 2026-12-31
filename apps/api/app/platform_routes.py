@@ -10,14 +10,14 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth import TenantAccess, get_tenant_access, require_writer
 from app.db import get_db
-from app.metering import ensure_positive_balance, record_metered_usage
+from app.metering import charge_zero_trace_usage, ensure_positive_balance, record_metered_usage
 
 router = APIRouter(prefix="/v1", tags=["NEXUS API"])
 
@@ -164,11 +164,13 @@ async def list_models(
 @router.post("/chat/completions")
 async def chat_completions(
     payload: ChatCompletionRequest,
+    request: Request,
     access: Annotated[TenantAccess, Depends(get_tenant_access)],
     db: Annotated[Session, Depends(get_db)],
 ) -> dict[str, Any]:
     if payload.stream:
         raise HTTPException(status_code=501, detail="Streaming responses are not enabled yet")
+    zero_trace = request.headers.get("X-Nexus-Zero-Trace", "").lower() == "true"
     _, default_model, _ = _model_config()
     model = payload.model or default_model
     ensure_positive_balance(db, access)
@@ -179,15 +181,18 @@ async def chat_completions(
         payload.temperature,
         payload.max_tokens,
     )
-    _record_usage(
-        db,
-        access,
-        "/v1/chat/completions",
-        model,
-        prompt_tokens,
-        completion_tokens,
-        int((time.perf_counter() - started) * 1000),
-    )
+    if zero_trace:
+        charge_zero_trace_usage(db, access, model, prompt_tokens, completion_tokens)
+    else:
+        _record_usage(
+            db,
+            access,
+            "/v1/chat/completions",
+            model,
+            prompt_tokens,
+            completion_tokens,
+            int((time.perf_counter() - started) * 1000),
+        )
     return {
         "id": f"chatcmpl-{uuid.uuid4().hex}",
         "object": "chat.completion",

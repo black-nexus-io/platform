@@ -5,6 +5,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
 import httpx
@@ -417,3 +418,134 @@ def export_training_dataset(
         content=body, media_type="application/x-ndjson",
         headers={"Content-Disposition": 'attachment; filename="black-nexus-training.jsonl"'},
     )
+
+
+@router.post("/v1/agents/war-room/stream")
+async def stream_war_room(
+    payload: WarRoomRequest,
+    access: Annotated[TenantAccess, Depends(get_tenant_access)],
+    db: Annotated[Session, Depends(get_db)],
+) -> Any:
+    """Stream phase lifecycle and critique/revision events as SSE."""
+    from fastapi.responses import StreamingResponse
+
+    _, default_model, _ = _model_config()
+    model = payload.model or default_model
+    ensure_positive_balance(db, access)
+    require_writer(access)
+    run_id = uuid.uuid4()
+    phases: list[dict[str, Any]] = [
+        {"phase": name, "status": "pending", "output": ""}
+        for name in ("Plan", "Draft", "Critique", "Final Synthesis")
+    ]
+    db.execute(
+        text("""INSERT INTO nexus_agent_runs
+            (id,tenant_id,user_id,task,model,status,phases)
+            VALUES (:id,:tenant,:user,:task,:model,'running',CAST(:phases AS jsonb))"""),
+        {"id": run_id, "tenant": access.tenant_id, "user": access.user_id,
+         "task": payload.task, "model": model, "phases": json.dumps(phases)},
+    )
+    db.commit()
+
+    async def events() -> AsyncIterator[str]:
+        started = time.perf_counter()
+        input_total = 0
+        output_total = 0
+        revision_count = 0
+
+        def emit(event: str, data: dict[str, Any]) -> str:
+            return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+        async def stage(index: int, system: str, context: str) -> AsyncIterator[str]:
+            nonlocal input_total, output_total
+            phases[index]["status"] = "running"
+            _update_run(db, run_id, phases, "running", revision_count=revision_count)
+            yield_event = emit("phase", {"run_id": str(run_id), "phase": phases[index]["phase"],
+                                         "status": "running", "revision_count": revision_count})
+            yield yield_event
+            result, in_tokens, out_tokens = await _ollama_chat(
+                [{"role": "system", "content": system}, {"role": "user", "content": context}],
+                model, 0.25, 900,
+            )
+            input_total += in_tokens
+            output_total += out_tokens
+            phases[index]["status"] = "completed"
+            phases[index]["output"] = result
+            _update_run(db, run_id, phases, "running", revision_count=revision_count)
+            yield emit("phase", {"run_id": str(run_id), "phase": phases[index]["phase"],
+                                 "status": "completed", "output": result,
+                                 "revision_count": revision_count})
+
+        try:
+            memory_rows = db.execute(
+                text("""SELECT content,category FROM nexus_memory_items
+                    WHERE tenant_id=:tenant AND user_id=:user
+                    ORDER BY embedding <=> CAST(:embedding AS vector) LIMIT 6"""),
+                {"tenant": access.tenant_id, "user": access.user_id,
+                 "embedding": await _embedding(payload.task)},
+            ).mappings().all()
+            memory_context = "\n".join(f"[{row['category']}] {row['content']}" for row in memory_rows)
+            plan = ""
+            async for item in stage(
+                0,
+                "You are the BLACK NEXUS Architect. Break the task into a clear plan, constraints, assumptions and acceptance criteria. Do not invent facts.",
+                f"TASK:\n{payload.task}\n\nRELEVANT SAVED MEMORY:\n{memory_context or 'No relevant saved memory.'}",
+            ):
+                yield item
+                if item.startswith("event: phase") and '"status": "completed"' in item:
+                    plan = json.loads(item.split("data: ", 1)[1])["output"]
+            draft = ""
+            async for item in stage(
+                1,
+                "You are the BLACK NEXUS Writer. Produce a complete first draft that follows the plan. Mark uncertainty and do not fabricate evidence.",
+                f"TASK:\n{payload.task}\n\nARCHITECT PLAN:\n{plan}",
+            ):
+                yield item
+                if item.startswith("event: phase") and '"status": "completed"' in item:
+                    draft = json.loads(item.split("data: ", 1)[1])["output"]
+            critique = ""
+            for attempt in range(payload.max_revisions + 1):
+                async for item in stage(
+                    2,
+                    "You are the independent BLACK NEXUS Critic. Check correctness, omissions, contradictions and unsupported claims. FIRST LINE MUST be exactly 'VERDICT: PASS' or 'VERDICT: REVISE'. Use REVISE for material issues.",
+                    f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nDRAFT:\n{draft}",
+                ):
+                    yield item
+                    if item.startswith("event: phase") and '"status": "completed"' in item:
+                        critique = json.loads(item.split("data: ", 1)[1])["output"]
+                verdict = critique.splitlines()[0].strip().upper() if critique.splitlines() else ""
+                if verdict == "VERDICT: PASS":
+                    break
+                if attempt < payload.max_revisions:
+                    revision_count += 1
+                    yield emit("revision", {"status": "revision_requested", "revision_count": revision_count,
+                                            "critic_feedback": critique})
+                    async for item in stage(
+                        1,
+                        "You are the BLACK NEXUS Writer revising a draft. Address every concrete critic finding. Preserve correct material.",
+                        f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nPREVIOUS DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+                    ):
+                        yield item
+                        if item.startswith("event: phase") and '"status": "completed"' in item:
+                            draft = json.loads(item.split("data: ", 1)[1])["output"]
+            final = ""
+            async for item in stage(
+                3,
+                "You are the BLACK NEXUS Synthesis agent. Produce the final answer from the task, plan, latest draft and critique. Resolve issues and state material uncertainty. Do not expose internal chain-of-thought.",
+                f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nLATEST DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+            ):
+                yield item
+                if item.startswith("event: phase") and '"status": "completed"' in item:
+                    final = json.loads(item.split("data: ", 1)[1])["output"]
+            elapsed = int((time.perf_counter() - started) * 1000)
+            record_metered_usage(db, access, "/v1/agents/war-room", model, input_total, output_total, elapsed)
+            _update_run(db, run_id, phases, "completed", final, revision_count)
+            yield emit("complete", {"id": str(run_id), "status": "completed", "final": final,
+                                    "phases": phases, "revision_count": revision_count,
+                                    "usage": {"input_tokens": input_total, "output_tokens": output_total,
+                                              "duration_ms": elapsed}})
+        except Exception as exc:
+            _update_run(db, run_id, phases, "failed", revision_count=revision_count)
+            yield emit("error", {"detail": str(exc) if isinstance(exc, HTTPException) else "War Room failed"})
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

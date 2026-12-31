@@ -93,3 +93,37 @@ def record_metered_usage(
         },
     )
     db.commit()
+
+
+def charge_zero_trace_usage(
+    db: Session,
+    access: TenantAccess,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> None:
+    """Charge credits without writing request-level usage, identity, or content records."""
+    price = db.execute(
+        text("""SELECT input_usd_per_million, output_usd_per_million
+            FROM model_prices WHERE model=:model AND active=true"""),
+        {"model": model},
+    ).mappings().first()
+    if price is None:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="No active price is configured for this model")
+    cost = (
+        Decimal(input_tokens) * Decimal(price["input_usd_per_million"])
+        + Decimal(output_tokens) * Decimal(price["output_usd_per_million"])
+    ) / Decimal(1_000_000)
+    credits = int((cost * CREDITS_PER_USD).to_integral_value(rounding=ROUND_CEILING))
+    if credits:
+        updated = db.execute(
+            text("""UPDATE credit_balances SET balance_credits=balance_credits-:credits, updated_at=now()
+                WHERE tenant_id=:tenant AND user_id=:user AND balance_credits >= :credits
+                RETURNING balance_credits"""),
+            {"credits": credits, "tenant": access.tenant_id, "user": access.user_id},
+        ).scalar_one_or_none()
+        if updated is None:
+            db.rollback()
+            raise HTTPException(status_code=402, detail="Insufficient credits for this request")
+    db.commit()

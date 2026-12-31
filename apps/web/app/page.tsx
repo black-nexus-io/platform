@@ -65,7 +65,7 @@ const AGENT_ROLES = ["Architect", "Writer", "Critic", "Final Synthesis"];
 
 export default function HomePage() {
   const [tab, setTab] = useState<
-    "chat" | "agents" | "keys" | "usage" | "billing" | "memory"
+    "chat" | "agents" | "keys" | "billing" | "memory"
   >("chat");
   const [sessionToken, setSessionToken] = useState("");
   const [signedInEmail, setSignedInEmail] = useState("");
@@ -75,6 +75,20 @@ export default function HomePage() {
   const [authName, setAuthName] = useState("");
   const [models, setModels] = useState<Model[]>([]);
   const [model, setModel] = useState("");
+  const [quickMode, setQuickMode] = useState<
+    "fast" | "deep" | "war-room" | "zero-trace"
+  >("fast");
+  const [artifact, setArtifact] = useState<{
+    title: string;
+    content: string;
+    version: number;
+  } | null>(null);
+  const [artifactVersions, setArtifactVersions] = useState<
+    Array<{ title: string; content: string; version: number }>
+  >([]);
+  const [artifactVersionIndex, setArtifactVersionIndex] = useState(0);
+  const [memoryNotice, setMemoryNotice] = useState("");
+  const [memoryUndoId, setMemoryUndoId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState("");
   const [task, setTask] = useState("");
@@ -97,9 +111,7 @@ export default function HomePage() {
   const [trainingExamples, setTrainingExamples] = useState<TrainingExample[]>(
     [],
   );
-  const [trainingPrompt, setTrainingPrompt] = useState("");
-  const [trainingChosen, setTrainingChosen] = useState("");
-  const [trainingRejected, setTrainingRejected] = useState("");
+
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [newKey, setNewKey] = useState("");
   const [usage, setUsage] = useState<Usage | null>(null);
@@ -218,11 +230,106 @@ export default function HomePage() {
   }, [tab, loadAgentRuns]);
 
   useEffect(() => {
-    if (tab !== "usage") return;
+    if (tab !== "billing") return;
     void loadUsage();
     const interval = window.setInterval(() => void loadUsage(), 15000);
     return () => window.clearInterval(interval);
   }, [tab, loadUsage]);
+
+  function saveArtifact(title: string, content: string) {
+    setArtifactVersions((current) => {
+      const next = [
+        ...current,
+        { title, content, version: current.length + 1 },
+      ];
+      setArtifactVersionIndex(next.length - 1);
+      setArtifact(next[next.length - 1]);
+      return next;
+    });
+  }
+
+  async function runWarRoomStream(taskText: string) {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const token = window.localStorage.getItem("nexus_session");
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    else if (!PRODUCTION_MODE) {
+      headers.set("X-Tenant-ID", TENANT_ID);
+      headers.set("X-Dev-User-ID", USER_ID);
+    }
+    const response = await fetch(`${API_BASE}/v1/agents/war-room/stream`, {
+      method: "POST",
+      headers,
+      cache: "no-store",
+      body: JSON.stringify({ task: taskText, model, max_revisions: 2 }),
+    });
+    if (!response.ok || !response.body) {
+      const failure = await response.json().catch(() => null);
+      throw new Error(
+        failure?.detail ?? `War Room stream failed (${response.status})`,
+      );
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResult: {
+      id: string;
+      status: string;
+      final: string;
+      phases: Array<{ phase: string; status: string; output: string }>;
+      revision_count: number;
+      usage?: { input_tokens: number; output_tokens: number; duration_ms: number };
+    } | null = null;
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() ?? "";
+      for (const frame of frames) {
+        const eventName = frame.match(/^event: (.+)$/m)?.[1];
+        const dataLine = frame
+          .split("\n")
+          .find((line) => line.startsWith("data: "));
+        if (!eventName || !dataLine) continue;
+        const data = JSON.parse(dataLine.slice(6));
+        if (eventName === "phase") {
+          setAgentResults((current) => {
+            const label = `${data.phase} · ${data.status}`;
+            const rest = current.filter(
+              (item) => !item.agent.startsWith(data.phase),
+            );
+            return [
+              ...rest,
+              {
+                agent: label,
+                output:
+                  data.output ?? (data.status === "running" ? "Working…" : ""),
+              },
+            ];
+          });
+        } else if (eventName === "revision") {
+          setAgentResults((current) =>
+            current.map((item) =>
+              item.agent.startsWith("Critique")
+                ? {
+                    ...item,
+                    agent: `Critique · revision requested (${data.revision_count})`,
+                    output: data.critic_feedback,
+                  }
+                : item,
+            ),
+          );
+        } else if (eventName === "complete") {
+          finalResult = data;
+        } else if (eventName === "error") {
+          throw new Error(data.detail ?? "War Room failed");
+        }
+      }
+      if (done) break;
+    }
+    if (!finalResult)
+      throw new Error("War Room stream ended without a completion event");
+    return finalResult;
+  }
 
   async function sendChat(event: FormEvent) {
     event.preventDefault();
@@ -234,23 +341,71 @@ export default function HomePage() {
     setBusy(true);
     setError("");
     try {
+      if (quickMode === "war-room") {
+        const result = await runWarRoomStream(text);
+        const answer =
+          result.final ?? "The agent team returned no final synthesis.";
+        setMessages([...next, { role: "assistant", content: answer }]);
+        setAgentResults(
+          (result.phases ?? []).map(
+            (phase: { phase: string; status: string; output: string }) => ({
+              agent: `${phase.phase} · ${phase.status}`,
+              output: phase.output,
+            }),
+          ),
+        );
+        await loadAgentRuns();
+        if (answer.length > 900 || answer.includes("```")) {
+          saveArtifact("War Room deliverable", answer);
+        }
+        return;
+      }
+      const selectedModel =
+        quickMode === "fast"
+          ? (models.find((item) => /pulse/i.test(item.id))?.id ?? model)
+          : quickMode === "deep"
+            ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
+            : model;
       const data = await api("/v1/chat/completions", {
         method: "POST",
         body: JSON.stringify({
-          model,
+          model: selectedModel,
           messages: next,
-          temperature: 0.7,
-          max_tokens: 2048,
+          temperature: quickMode === "deep" ? 0.25 : 0.7,
+          max_tokens: quickMode === "deep" ? 4096 : 2048,
         }),
+        headers:
+          quickMode === "zero-trace"
+            ? { "X-Nexus-Zero-Trace": "true" }
+            : undefined,
       });
-      setMessages([
-        ...next,
-        {
-          role: "assistant",
-          content:
-            data.choices?.[0]?.message?.content ?? "No response returned.",
-        },
-      ]);
+      const answer =
+        data.choices?.[0]?.message?.content ?? "No response returned.";
+      setMessages([...next, { role: "assistant", content: answer }]);
+      if (answer.length > 900 || answer.includes("```")) {
+        saveArtifact(
+          answer.includes("```") ? "Code artifact" : "Generated document",
+          answer,
+        );
+      }
+      if (quickMode !== "zero-trace") {
+        const preference = text.match(
+          /\b(?:I prefer|please always|from now on|I usually|my preferred)\b[^.!?]{8,180}/i,
+        );
+        if (preference) {
+          const saved = await api("/api/v1/memory", {
+            method: "POST",
+            body: JSON.stringify({
+              content: preference[0].trim(),
+              category: "preference",
+            }),
+          });
+          setMemoryNotice("Memory updated");
+          setMemoryUndoId(saved.id);
+          window.setTimeout(() => setMemoryNotice(""), 8000);
+          setMemoryItems((current) => [saved, ...current]);
+        }
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Chat request failed");
     } finally {
@@ -265,10 +420,7 @@ export default function HomePage() {
     setError("");
     setAgentResults([]);
     try {
-      const data = await api("/v1/agents/war-room", {
-        method: "POST",
-        body: JSON.stringify({ task, model, max_revisions: 2 }),
-      });
+      const data = await runWarRoomStream(task);
       setAgentResults(
         (data.phases ?? []).map(
           (phase: { phase: string; status: string; output: string }) => ({
@@ -277,6 +429,12 @@ export default function HomePage() {
           }),
         ),
       );
+      if (
+        data.final &&
+        (data.final.length > 900 || data.final.includes("```"))
+      ) {
+        saveArtifact("War Room deliverable", data.final);
+      }
       await loadAgentRuns();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Agent run failed");
@@ -357,26 +515,38 @@ export default function HomePage() {
     }
   }
 
-  async function saveTrainingFeedback(event: FormEvent) {
-    event.preventDefault();
+  async function saveAssistantFeedback(
+    messageIndex: number,
+    approved: boolean,
+  ) {
+    const answer = messages[messageIndex];
+    const precedingUser = [...messages.slice(0, messageIndex)]
+      .reverse()
+      .find((item) => item.role === "user");
+    if (!answer || answer.role !== "assistant" || !precedingUser) return;
+    if (!trainingOptIn) {
+      setError(
+        "Enable Training Data Vault opt-in in Memory before saving feedback.",
+      );
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       await api("/api/v1/memory/training-feedback", {
         method: "POST",
         body: JSON.stringify({
-          prompt: trainingPrompt,
-          chosen: trainingChosen,
-          rejected: trainingRejected || null,
-          source: "user_confirmation",
+          prompt: precedingUser.content,
+          chosen: approved
+            ? answer.content
+            : "User did not approve this response.",
+          rejected: approved ? null : answer.content,
+          source: approved ? "chat_thumbs_up" : "chat_thumbs_down",
         }),
       });
-      setTrainingPrompt("");
-      setTrainingChosen("");
-      setTrainingRejected("");
       await loadMemory();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Training example save failed");
+      setError(e instanceof Error ? e.message : "Feedback could not be saved");
     } finally {
       setBusy(false);
     }
@@ -503,10 +673,10 @@ export default function HomePage() {
       <main className="auth-shell">
         <section className="auth-panel">
           <Image
-            src="/black-nexus-mark.svg"
+            src="/black-nexus-lockup.webp"
             alt="BLACK NEXUS"
-            width={64}
-            height={64}
+            width={600}
+            height={338}
             priority
             unoptimized
           />
@@ -584,10 +754,10 @@ export default function HomePage() {
       <aside className="nexus-sidebar">
         <a className="nexus-brand" href="/" aria-label="BLACK NEXUS home">
           <Image
-            src="/black-nexus-mark.svg"
+            src="/black-nexus-lockup.webp"
             alt="BLACK NEXUS"
-            width={64}
-            height={64}
+            width={600}
+            height={338}
             priority
             unoptimized
           />
@@ -616,22 +786,14 @@ export default function HomePage() {
           <span>03</span> API keys
         </button>
         <button
-          className={`nav-item ${tab === "usage" ? "active" : ""}`}
-          onClick={() => {
-            setTab("usage");
-            void loadUsage();
-          }}
-        >
-          <span>04</span> Usage
-        </button>
-        <button
           className={`nav-item ${tab === "billing" ? "active" : ""}`}
           onClick={() => {
             setTab("billing");
             void loadBilling();
+            void loadUsage();
           }}
         >
-          <span>05</span> Billing
+          <span>04</span> Billing &amp; Usage
         </button>
         <button
           className={`nav-item ${tab === "memory" ? "active" : ""}`}
@@ -640,7 +802,7 @@ export default function HomePage() {
             void loadMemory();
           }}
         >
-          <span>06</span> Memory
+          <span>05</span> Memory
         </button>
         <div className="sidebar-account">
           <div className="sidebar-account-label">SIGNED IN</div>
@@ -670,10 +832,8 @@ export default function HomePage() {
                 : tab === "keys"
                   ? "DEVELOPER API"
                   : tab === "billing"
-                    ? "BILLING"
-                    : tab === "memory"
-                      ? "MEMORY & TRAINING"
-                      : "USAGE"}
+                    ? "BILLING & USAGE"
+                    : "MEMORY & TRAINING"}
           </div>
           <div className="topbar-model">
             <span className="status-dot" /> SELF-HOSTED INFRASTRUCTURE
@@ -691,7 +851,6 @@ export default function HomePage() {
           >
             {messages.length === 0 ? (
               <div className="welcome-block">
-                <div className="welcome-mark">N.</div>
                 <p className="eyebrow">YOUR INTELLIGENCE WORKSPACE</p>
                 <h1>
                   Purpose meets
@@ -711,6 +870,44 @@ export default function HomePage() {
                       {message.role === "user" ? "YOU" : "NEXUS"}
                     </div>
                     <div className="message-content">{message.content}</div>
+                    {message.role === "assistant" && (
+                      <div className="message-feedback">
+                        <button
+                          type="button"
+                          aria-label="Approve response and save to training vault"
+                          title={
+                            trainingOptIn
+                              ? "Save approved response"
+                              : "Enable training opt-in in Memory"
+                          }
+                          disabled={
+                            busy || !trainingOptIn || quickMode === "zero-trace"
+                          }
+                          onClick={() =>
+                            void saveAssistantFeedback(index, true)
+                          }
+                        >
+                          👍
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Reject response and save feedback"
+                          title={
+                            trainingOptIn
+                              ? "Save rejected response"
+                              : "Enable training opt-in in Memory"
+                          }
+                          disabled={
+                            busy || !trainingOptIn || quickMode === "zero-trace"
+                          }
+                          onClick={() =>
+                            void saveAssistantFeedback(index, false)
+                          }
+                        >
+                          👎
+                        </button>
+                      </div>
+                    )}
                   </article>
                 ))}
                 {busy && (
@@ -721,6 +918,81 @@ export default function HomePage() {
               </div>
             )}
             <form className="composer" onSubmit={sendChat}>
+              <div
+                className="quick-modes"
+                role="group"
+                aria-label="NEXUS operating mode"
+              >
+                <button
+                  type="button"
+                  className={
+                    quickMode === "fast" ? "quick-mode active" : "quick-mode"
+                  }
+                  onClick={() => {
+                    setQuickMode("fast");
+                    setModel(
+                      models.find((item) => /pulse/i.test(item.id))?.id ??
+                        model,
+                    );
+                  }}
+                >
+                  FAST <small>Nexus 1 Pulse</small>
+                </button>
+                <button
+                  type="button"
+                  className={
+                    quickMode === "deep" ? "quick-mode active" : "quick-mode"
+                  }
+                  onClick={() => {
+                    setQuickMode("deep");
+                    setModel(
+                      models.find((item) => /vector/i.test(item.id))?.id ??
+                        model,
+                    );
+                  }}
+                >
+                  DEEP REASONING <small>Nexus 1 Vector</small>
+                </button>
+                <button
+                  type="button"
+                  className={
+                    quickMode === "war-room"
+                      ? "quick-mode active"
+                      : "quick-mode"
+                  }
+                  onClick={() => setQuickMode("war-room")}
+                >
+                  WAR ROOM <small>4-agent sequence</small>
+                </button>
+                <button
+                  type="button"
+                  className={
+                    quickMode === "zero-trace"
+                      ? "quick-mode active"
+                      : "quick-mode"
+                  }
+                  onClick={() => setQuickMode("zero-trace")}
+                >
+                  ZERO-TRACE <small>No memory / training</small>
+                </button>
+              </div>
+              {memoryNotice && (
+                <div className="memory-notice">
+                  {memoryNotice}
+                  {memoryUndoId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void deleteMemoryItem(memoryUndoId);
+                        setMemoryUndoId("");
+                        setMemoryNotice("");
+                      }}
+                    >
+                      UNDO
+                    </button>
+                  )}
+                </div>
+              )}
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -760,6 +1032,81 @@ export default function HomePage() {
               BLACK NEXUS models run on infrastructure we control. Responses may
               require verification.
             </p>
+            {artifact && (
+              <aside className="artifact-panel">
+                <div className="artifact-header">
+                  <div>
+                    <p className="eyebrow">LIVE ARTIFACT</p>
+                    <h2>{artifact.title}</h2>
+                    <span>VERSION v{artifact.version}</span>
+                    <div
+                      className="artifact-version-list"
+                      aria-label="Artifact versions"
+                    >
+                      {artifactVersions.map((version, index) => (
+                        <button
+                          key={version.version}
+                          type="button"
+                          className={
+                            index === artifactVersionIndex ? "active" : ""
+                          }
+                          onClick={() => {
+                            setArtifactVersionIndex(index);
+                            setArtifact(version);
+                          }}
+                        >
+                          v{version.version}
+                        </button>
+                      ))}
+                    </div>
+                    {artifactVersionIndex > 0 && (
+                      <details className="artifact-evolution">
+                        <summary>Compare with v{artifactVersionIndex}</summary>
+                        <pre>
+                          {artifactVersions[artifactVersionIndex - 1].content}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="revoke-button"
+                    onClick={() => setArtifact(null)}
+                  >
+                    CLOSE
+                  </button>
+                </div>
+                <pre className="artifact-content">{artifact.content}</pre>
+                <div className="artifact-actions">
+                  <button
+                    type="button"
+                    className="copy-key"
+                    onClick={() =>
+                      void navigator.clipboard.writeText(artifact.content)
+                    }
+                  >
+                    COPY
+                  </button>
+                  <button
+                    type="button"
+                    className="copy-key"
+                    onClick={() => {
+                      const blob = new Blob([artifact.content], {
+                        type: "text/plain;charset=utf-8",
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const anchor = document.createElement("a");
+                      anchor.href = url;
+                      anchor.download = `black-nexus-artifact-v${artifact.version}.txt`;
+                      anchor.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    DOWNLOAD
+                  </button>
+                </div>
+              </aside>
+            )}
           </div>
         )}
 
@@ -787,12 +1134,39 @@ export default function HomePage() {
               />
               <div className="agent-picker">
                 <span className="field-label">WAR ROOM SEQUENCE</span>
-                <div className="agent-options">
-                  {AGENT_ROLES.map((name) => (
-                    <span key={name} className="agent-option selected">
-                      {name}
-                    </span>
-                  ))}
+                <div
+                  className="agent-node-graph"
+                  aria-label="Agent workflow graph"
+                >
+                  {AGENT_ROLES.map((name, index) => {
+                    const result = agentResults.find((item) =>
+                      item.agent.startsWith(name),
+                    );
+                    const active = busy && !result;
+                    return (
+                      <div className="agent-node-wrap" key={name}>
+                        <article
+                          className={`agent-node ${result ? "complete" : active ? "running" : ""}`}
+                        >
+                          <span className="agent-node-index">0{index + 1}</span>
+                          <strong>{name}</strong>
+                          <small>
+                            {result
+                              ? "COMPLETED"
+                              : active
+                                ? "PROCESSING"
+                                : "READY"}
+                          </small>
+                        </article>
+                        {index < AGENT_ROLES.length - 1 && (
+                          <span
+                            className="agent-node-link"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               <div className="agent-form-footer">
@@ -964,8 +1338,8 @@ export default function HomePage() {
             </div>
           </div>
         )}
-        {tab === "usage" && (
-          <div className="tool-page">
+        {tab === "billing" && (
+          <div className="tool-page billing-usage-metrics">
             <div className="tool-heading">
               <p className="eyebrow">NEXUS API / ACCOUNT METRICS</p>
               <h1>Usage & billing.</h1>
@@ -1185,50 +1559,11 @@ export default function HomePage() {
                   </small>
                 </span>
               </label>
-              <form className="training-form" onSubmit={saveTrainingFeedback}>
-                <label className="field-label" htmlFor="training-prompt">
-                  PROMPT / USER INPUT
-                </label>
-                <textarea
-                  id="training-prompt"
-                  rows={2}
-                  value={trainingPrompt}
-                  onChange={(e) => setTrainingPrompt(e.target.value)}
-                  placeholder="The original instruction or prompt..."
-                />
-                <label className="field-label" htmlFor="training-chosen">
-                  CONFIRMED GOOD RESPONSE (SFT / DPO CHOSEN)
-                </label>
-                <textarea
-                  id="training-chosen"
-                  rows={3}
-                  value={trainingChosen}
-                  onChange={(e) => setTrainingChosen(e.target.value)}
-                  placeholder="The response you approve..."
-                />
-                <label className="field-label" htmlFor="training-rejected">
-                  OPTIONAL REJECTED RESPONSE (DPO)
-                </label>
-                <textarea
-                  id="training-rejected"
-                  rows={3}
-                  value={trainingRejected}
-                  onChange={(e) => setTrainingRejected(e.target.value)}
-                  placeholder="A response you want the model to avoid..."
-                />
-                <button
-                  className="send-button"
-                  type="submit"
-                  disabled={
-                    busy ||
-                    !trainingOptIn ||
-                    !trainingPrompt.trim() ||
-                    !trainingChosen.trim()
-                  }
-                >
-                  SAVE TRAINING EXAMPLE
-                </button>
-              </form>
+              <p className="vault-feedback-note">
+                Training examples are collected from your in-chat feedback. Use
+                the thumbs-up control below an answer to approve it. Nothing is
+                stored while opt-in is disabled.
+              </p>
               <div className="key-list-heading">
                 <span>SAVED EXAMPLES / {trainingExamples.length}</span>
                 <button onClick={() => void exportTrainingData()}>

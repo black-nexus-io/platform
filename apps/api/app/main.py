@@ -44,6 +44,7 @@ app.add_middleware(
         "Webhook-Id",
         "Webhook-Timestamp",
         "Webhook-Signature",
+        "X-Nexus-Zero-Trace",
     ],
 )
 
