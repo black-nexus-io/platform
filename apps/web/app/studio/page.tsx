@@ -260,7 +260,7 @@ export default function HomePage() {
       typeof window !== "undefined"
         ? window.localStorage.getItem("nexus_session")
         : null;
-    if (storedToken) headers.set("Authorization", "Bearer " + storedToken);
+    if (PRODUCTION_MODE && storedToken) headers.set("Authorization", "Bearer " + storedToken);
     else if (!PRODUCTION_MODE) {
       headers.set("X-Tenant-ID", TENANT_ID);
       headers.set("X-Dev-User-ID", USER_ID);
@@ -498,7 +498,7 @@ export default function HomePage() {
   async function runWarRoomStream(taskText: string) {
     const headers = new Headers({ "Content-Type": "application/json" });
     const token = window.localStorage.getItem("nexus_session");
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (PRODUCTION_MODE && token) headers.set("Authorization", `Bearer ${token}`);
     else if (!PRODUCTION_MODE) {
       headers.set("X-Tenant-ID", TENANT_ID);
       headers.set("X-Dev-User-ID", USER_ID);
@@ -641,7 +641,7 @@ export default function HomePage() {
             : model;
       const headers = new Headers({ "Content-Type": "application/json" });
       const token = window.localStorage.getItem("nexus_session");
-      if (token) headers.set("Authorization", `Bearer ${token}`);
+      if (PRODUCTION_MODE && token) headers.set("Authorization", `Bearer ${token}`);
       else if (!PRODUCTION_MODE) {
         headers.set("X-Tenant-ID", TENANT_ID);
         headers.set("X-Dev-User-ID", USER_ID);
@@ -921,9 +921,11 @@ export default function HomePage() {
   async function exportTrainingData() {
     try {
       const token = window.localStorage.getItem("nexus_session");
-      const headers: Record<string, string> = token
+      const headers: Record<string, string> = PRODUCTION_MODE && token
         ? { Authorization: `Bearer ${token}` }
-        : { "X-Tenant-ID": TENANT_ID, "X-Dev-User-ID": USER_ID };
+        : !PRODUCTION_MODE
+          ? { "X-Tenant-ID": TENANT_ID, "X-Dev-User-ID": USER_ID }
+          : {};
       const response = await fetch(
         `${API_BASE}/api/v1/memory/training-export.jsonl`,
         { headers },
