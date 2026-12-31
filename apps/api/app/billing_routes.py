@@ -8,6 +8,9 @@ import os
 import time
 import uuid
 from typing import Annotated, Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import Request as UrlRequest, urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import text
@@ -70,6 +73,65 @@ def plans() -> dict[str, Any]:
             },
         ]
     }
+
+
+@router.post("/checkout")
+async def create_checkout(
+    request: Request,
+    access: Annotated[TenantAccess, Depends(get_tenant_access)],
+) -> dict[str, str]:
+    try:
+        body = await request.json()
+    except (ValueError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Invalid checkout request") from None
+    plan_key = body.get("plan_id") if isinstance(body, dict) else None
+    plan_config = {
+        "starter": ("WHOP_STARTER_CHECKOUT_URL", 100000),
+        "pro": ("WHOP_PRO_CHECKOUT_URL", 1000000),
+        "business": ("WHOP_BUSINESS_CHECKOUT_URL", 5000000),
+    }
+    if plan_key not in plan_config:
+        raise HTTPException(status_code=422, detail="Unknown credit plan")
+    url_key, credits = plan_config[plan_key]
+    configured_url = os.getenv(url_key, "")
+    parsed = urlparse(configured_url)
+    variant_id = parsed.path.rstrip("/").split("/")[-1]
+    if parsed.scheme != "https" or parsed.hostname != "whop.com" or not variant_id.startswith("plan_"):
+        raise HTTPException(status_code=503, detail=f"{plan_key.title()} Whop checkout is not configured")
+    account_id = os.getenv("WHOP_ACCOUNT_ID", "")
+    api_key = os.getenv("WHOP_API_KEY", "")
+    if not account_id or not api_key:
+        raise HTTPException(status_code=503, detail="Whop checkout API is not configured")
+    payload = json.dumps({
+        "account_id": account_id,
+        "variant_id": variant_id,
+        "metadata": {
+            "tenant_id": str(access.tenant_id),
+            "user_id": str(access.user_id),
+            "credits": credits,
+        },
+    }).encode()
+    upstream = UrlRequest(
+        "https://api.whop.com/api/v1/checkout_configurations",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urlopen(upstream, timeout=20) as response:
+            checkout = json.loads(response.read())
+    except HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Whop could not create the checkout configuration") from None
+    except (URLError, TimeoutError, json.JSONDecodeError):
+        raise HTTPException(status_code=502, detail="Whop checkout service is temporarily unavailable") from None
+    purchase_url = checkout.get("purchase_url") if isinstance(checkout, dict) else None
+    parsed_purchase = urlparse(purchase_url or "")
+    if parsed_purchase.scheme != "https" or parsed_purchase.hostname != "whop.com":
+        raise HTTPException(status_code=502, detail="Whop returned an invalid checkout URL")
+    return {"purchase_url": purchase_url, "plan_id": plan_key}
 
 
 @router.get("/balance")

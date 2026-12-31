@@ -313,6 +313,28 @@ export default function HomePage() {
     }
   }, [api]);
 
+  async function purchasePlan(planId: string) {
+    if (!window.localStorage.getItem("nexus_session")) {
+      setError("Sign in to your BLACK NEXUS account before purchasing credits.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const checkout = await api("/api/v1/billing/checkout", {
+        method: "POST",
+        body: JSON.stringify({ plan_id: planId }),
+      });
+      const target = new URL(checkout.purchase_url);
+      if (target.protocol !== "https:" || target.hostname !== "whop.com")
+        throw new Error("Whop returned an invalid checkout URL");
+      window.location.assign(target.toString());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create Whop checkout");
+      setBusy(false);
+    }
+  }
+
   const loadKeys = useCallback(async () => {
     try {
       setKeys(await api("/v1/keys"));
@@ -1808,18 +1830,14 @@ export default function HomePage() {
                   <span className="plan-credit-count">
                     {plan.credits.toLocaleString()} credits
                   </span>
-                  {plan.checkout_url ? (
-                    <a
-                      className="send-button plan-link"
-                      href={plan.checkout_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      CONTINUE TO WHOP
-                    </a>
-                  ) : (
-                    <span className="status-pill">CHECKOUT NOT CONFIGURED</span>
-                  )}
+                  <button
+                    className="send-button plan-link"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void purchasePlan(plan.id)}
+                  >
+                    {busy ? "PREPARING CHECKOUT…" : "CONTINUE TO WHOP"}
+                  </button>
                 </article>
               ))}
             </div>
