@@ -75,15 +75,15 @@ export default function LandingPage() {
 
       <section className="landing-section api-section" id="api">
         <div className="landing-section-head"><span className="landing-index">04 / FOR DEVELOPERS</span><h2>NEXUS <em>API</em></h2><p>Integrate BLACK NEXUS using a familiar OpenAI-compatible chat completions interface.</p></div>
-        <div className="api-code-panel"><div className="code-panel-head"><span>REQUEST / CHAT COMPLETIONS</span><span>OPENAI-COMPATIBLE</span></div><pre><code>{`curl https://YOUR_NEXUS_HOST/v1/chat/completions \\\n  -H "Authorization: Bearer nx_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{
+        <div className="api-code-panel"><div className="code-panel-head"><span>REQUEST / CHAT COMPLETIONS</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-curl")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-curl">{`curl https://blacknexus.io/v1/chat/completions \\\n  -H "Authorization: Bearer nx_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{
     "model": "nexus-1-pulse",
     "messages": [
       {"role": "user", "content": "Hello, Nexus."}
     ]
-  }'`}</code></pre><div className="code-divider" /><pre><code>{`from openai import OpenAI
+  }'`}</code></pre><div className="code-divider" /><div className="code-panel-head code-python-head"><span>PYTHON / OPENAI SDK</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-python")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-python">{`from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://YOUR_NEXUS_HOST/v1",
+    base_url="https://blacknexus.io/v1",
     api_key="nx_...",
 )
 
