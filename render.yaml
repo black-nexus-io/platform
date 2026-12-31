@@ -16,6 +16,8 @@ services:
         value: "8000"
       - key: CORS_ORIGINS
         value: https://black-nexus.vercel.app
+      # Supabase Session Pooler URI; keep credentials in Render, never in Git.
+      # Use postgresql+psycopg://...?...&sslmode=require (see docs/FREE_DEPLOY.md).
       - key: DATABASE_URL
         sync: false
       - key: JWT_SECRET
