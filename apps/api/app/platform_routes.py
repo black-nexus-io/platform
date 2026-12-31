@@ -27,7 +27,7 @@ router = APIRouter(prefix="/v1", tags=["NEXUS API"])
 MODEL_ALIASES = {
     "Nexus 1 Pulse": "qwen2.5:3b",
     "Nexus 1 Vector": "gemma3:4b",
-    "Nexus 1 Horizon": "llama3.1:8b",
+    "Nexus 1 Horizon": "qwen2.5:3b",
 }
 
 
@@ -95,7 +95,7 @@ async def _ollama_chat(
     base_url, _, provider = _model_config()
     runtime_model = model if provider == "openai-compatible" else _resolve_model(model)
     try:
-        async with httpx.AsyncClient(timeout=180.0) as client:
+        async with httpx.AsyncClient(timeout=float(os.getenv("MODEL_GATEWAY_TIMEOUT", "180"))) as client:
             if provider == "openai-compatible":
                 response = await client.post(
                     f"{base_url}/v1/chat/completions",
@@ -127,7 +127,7 @@ async def _ollama_chat(
                             "num_ctx": {
                                 "Nexus 1 Pulse": 2048,
                                 "Nexus 1 Vector": 4096,
-                                "Nexus 1 Horizon": 6144,
+                                "Nexus 1 Horizon": 2048,
                             }.get(model, 4096),
                         },
                     },
@@ -281,7 +281,7 @@ async def _stream_chat_response(
                             "num_ctx": {
                                 "Nexus 1 Pulse": 2048,
                                 "Nexus 1 Vector": 4096,
-                                "Nexus 1 Horizon": 6144,
+                                "Nexus 1 Horizon": 2048,
                             }.get(model, 4096),
                         },
                     }

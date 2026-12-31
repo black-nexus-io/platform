@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -36,9 +37,9 @@ class ChatRequest(BaseModel):
 MODEL_ALIASES = {
     "Nexus 1 Pulse": "qwen2.5:3b",
     "Nexus 1 Vector": "gemma3:4b",
-    "Nexus 1 Horizon": "llama3.1:8b",
+    "Nexus 1 Horizon": "qwen2.5:3b",
 }
-MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 6144}
+MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 2048}
 TOOL_LABELS = {
     "web_search": "WEB SEARCH",
     "url_fetch": "URL FETCH",
@@ -58,11 +59,47 @@ def _resolve_model(model: str) -> str:
 
 
 def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
+    # Qwen 2.5 3B is the local CPU Horizon fallback; a modestly warmer
+    # temperature helps synthesis while keeping the 2K context footprint small.
+    effective_temperature = max(temperature, 0.45) if model == "Nexus 1 Horizon" else temperature
     return {
-        "temperature": temperature,
+        "temperature": effective_temperature,
         "num_predict": max_tokens,
         "num_ctx": MODEL_CONTEXT.get(model, 4096),
     }
+
+
+def _requested_arithmetic_expression(messages: list[dict[str, Any]]) -> str | None:
+    """Extract a simple explicit arithmetic request for deterministic calculator execution."""
+    user_text = "\n".join(
+        str(item.get("content", ""))
+        for item in messages
+        if item.get("role") == "user"
+    )
+    if not re.search(r"\b(izracunaj|izračunaj|calculate|compute|koliko\s+je|what\s+is)\b", user_text, re.I):
+        return None
+    number = r"(?:\d+(?:\.\d+)?|\.\d+)"
+    expression = rf"{number}(?:\s*(?:\*\*|[+\-*/^])\s*{number})+"
+    match = re.search(expression, user_text)
+    return match.group(0).strip() if match else None
+
+
+async def _inject_calculator_result(messages: list[dict[str, Any]]) -> str | None:
+    expression = _requested_arithmetic_expression(messages)
+    if expression is None:
+        return None
+    result = await execute_tool("safe_calculator", {"expression": expression})
+    system = next((item for item in messages if item.get("role") == "system"), None)
+    note = (
+        "\n\n[SAFE CALCULATOR VERIFIED RESULT] "
+        f"{expression} = {result.get('result')}. "
+        "Use this exact computed value in the answer and explain the operation."
+    )
+    if system is not None:
+        system["content"] = str(system.get("content", "")) + note
+    else:
+        messages.insert(0, {"role": "system", "content": note.strip()})
+    return expression
 
 
 def _tool_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
@@ -93,8 +130,11 @@ async def _complete_with_tools(
         working[0]["content"] += (
             "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs."
         )
+    calculator_expression = await _inject_calculator_result(working)
+    if calculator_expression:
+        tool_events.append("SAFE CALCULATOR")
     try:
-        async with httpx.AsyncClient(timeout=240) as client:
+        async with httpx.AsyncClient(timeout=float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180'))) as client:
             for _ in range(5):
                 response = await client.post(
                     f"{base}/api/chat",
@@ -159,7 +199,7 @@ async def _stream_once(
 ) -> AsyncIterator[str]:
     base, _ = _config()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180')), connect=10)) as client:
             async with client.stream(
                 "POST",
                 f"{base}/api/chat",
@@ -240,8 +280,11 @@ async def _stream_response(
     messages[0]["content"] += (
         "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs. For Vector and Horizon, provide a concise high-level rationale summary and verification checks only; never reveal hidden chain-of-thought."
     )
+    calculator_expression = await _inject_calculator_result(messages)
     stats: dict[str, Any] = {}
     yield _chunk(identifier, created, model, {"role": "assistant"})
+    if calculator_expression:
+        yield _chunk(identifier, created, model, {"content": "\n[TOOL: SAFE CALCULATOR]\n"})
     async for piece in _stream_once(
         messages, local_model, model, payload.temperature, payload.max_tokens, stats
     ):
