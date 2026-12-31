@@ -1,6 +1,6 @@
 ﻿# FREE_DEPLOY - BLACK NEXUS public preview
 
-Last reviewed: 2026-12-31  
+Last reviewed: 2026-12-31
 Repository: `black-nexus-io/platform`
 
 This guide describes a **$0 preview deployment**, not a production guarantee. Free-tier limits and provider terms can change; re-check the linked pricing pages before creating resources. Do not add a payment method or upgrade a plan just to follow this guide.
