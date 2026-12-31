@@ -22,7 +22,39 @@ type ApiKey = {
   created_at: string;
   revoked_at: string | null;
 };
-type AgentResult = { agent: string; output: string };
+type AgentResult = {
+  agent: string;
+  output: string;
+  status?: string;
+  verdict?: "PASS" | "REVISE" | null;
+};
+
+function buildAgentResult(phase: {
+  phase: string;
+  status: string;
+  output: string;
+}): AgentResult {
+  const verdict = phase.output.match(
+    /^\s*VERDICT:\s*(PASS|REVISE)\s*$/im,
+  )?.[1] as "PASS" | "REVISE" | undefined;
+  return {
+    agent: phase.phase,
+    status: phase.status,
+    verdict: verdict ?? null,
+    output: phase.output,
+  };
+}
+
+function cleanAgentOutput(content: string): string {
+  return content
+    .split("\n")
+    .filter((line) => !/^\s*\[TOOL:\s*SAFE CALCULATOR\]\s*$/i.test(line))
+    .filter((line) => !/^\s*VERDICT:\s*(?:PASS|REVISE)\s*$/i.test(line))
+    .map((line) => line.replace(/^\s*PRECISE:\s*/i, ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 type MemoryItem = {
   id: string;
   content: string;
@@ -363,10 +395,8 @@ export default function HomePage() {
         ]);
         setAgentResults(
           phases.map(
-            (phase: { phase: string; status: string; output: string }) => ({
-              agent: `${phase.phase} · ${phase.status}`,
-              output: phase.output,
-            }),
+            (phase: { phase: string; status: string; output: string }) =>
+              buildAgentResult(phase),
           ),
         );
         if (
@@ -491,16 +521,21 @@ export default function HomePage() {
         const data = JSON.parse(dataLine.slice(6));
         if (eventName === "phase") {
           setAgentResults((current) => {
-            const label = `${data.phase} · ${data.status}`;
+            const label = data.phase;
             const rest = current.filter(
               (item) => !item.agent.startsWith(data.phase),
             );
             return [
               ...rest,
               {
+                ...buildAgentResult({
+                  phase: data.phase,
+                  status: data.status,
+                  output:
+                    data.output ??
+                    (data.status === "running" ? "Working…" : ""),
+                }),
                 agent: label,
-                output:
-                  data.output ?? (data.status === "running" ? "Working…" : ""),
               },
             ];
           });
@@ -510,7 +545,9 @@ export default function HomePage() {
               item.agent.startsWith("Critique")
                 ? {
                     ...item,
-                    agent: `Critique · revision requested (${data.revision_count})`,
+                    agent: "Critique",
+                    status: "revision requested (" + data.revision_count + ")",
+                    verdict: "REVISE",
                     output: data.critic_feedback,
                   }
                 : item,
@@ -555,10 +592,8 @@ export default function HomePage() {
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         setAgentResults(
           (result.phases ?? []).map(
-            (phase: { phase: string; status: string; output: string }) => ({
-              agent: `${phase.phase} · ${phase.status}`,
-              output: phase.output,
-            }),
+            (phase: { phase: string; status: string; output: string }) =>
+              buildAgentResult(phase),
           ),
         );
         await Promise.all([
@@ -714,10 +749,8 @@ export default function HomePage() {
       const data = await runWarRoomStream(task);
       setAgentResults(
         (data.phases ?? []).map(
-          (phase: { phase: string; status: string; output: string }) => ({
-            agent: `${phase.phase} · ${phase.status}`,
-            output: phase.output,
-          }),
+          (phase: { phase: string; status: string; output: string }) =>
+            buildAgentResult(phase),
         ),
       );
       if (
@@ -1165,12 +1198,12 @@ export default function HomePage() {
             {tab === "chat"
               ? "STUDIO"
               : tab === "agents"
-                ? "AGENT TEAMS"
+                ? "WAR ROOM"
                 : tab === "keys"
                   ? "DEVELOPER API"
                   : tab === "billing"
                     ? "BILLING & USAGE"
-                    : "MEMORY & TRAINING"}
+                    : "MEMORY"}
           </div>
           <div className="topbar-model">
             <span className="status-dot" /> SELF-HOSTED INFRASTRUCTURE
@@ -1584,17 +1617,57 @@ export default function HomePage() {
             </form>
             {agentResults.length > 0 && (
               <section className="agent-results">
-                <p className="eyebrow">
-                  COMPLETED RUN / {agentResults.length} AGENTS
-                </p>
-                {agentResults.map((result) => (
-                  <article className="agent-result" key={result.agent}>
-                    <div className="agent-result-title">
-                      {result.agent.toUpperCase()} <span>COMPLETED</span>
-                    </div>
-                    <p>{result.output}</p>
-                  </article>
-                ))}
+                <div className="agent-results-heading">
+                  <p className="eyebrow">
+                    COMPLETED RUN / {agentResults.length} AGENTS
+                  </p>
+                  {agentResults.some((result) =>
+                    /\[TOOL:\s*SAFE CALCULATOR\]/i.test(result.output),
+                  ) && (
+                    <span className="agent-tool-badge">
+                      SAFE CALCULATOR USED
+                    </span>
+                  )}
+                </div>
+                {agentResults.map((result) => {
+                  const phaseName = result.agent;
+                  const isCritique = /^critique$/i.test(phaseName);
+                  const isFinal = /final synthesis/i.test(phaseName);
+                  return (
+                    <article className="agent-result" key={result.agent}>
+                      <div className="agent-result-title">
+                        <strong>{phaseName.toUpperCase()}</strong>
+                        <div className="agent-result-badges">
+                          <span>
+                            {(result.status ?? "completed").toUpperCase()}
+                          </span>
+                          {isCritique && result.verdict && (
+                            <span
+                              className={
+                                "agent-verdict " + result.verdict.toLowerCase()
+                              }
+                            >
+                              {result.verdict}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      {isFinal ? (
+                        <div className="agent-result-content">
+                          <AssistantMessage
+                            content={cleanAgentOutput(result.output)}
+                          />
+                        </div>
+                      ) : (
+                        <div className="agent-result-content">
+                          <MarkdownMessage
+                            content={cleanAgentOutput(result.output)}
+                          />
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </section>
             )}
             {agentRuns.length > 0 && (

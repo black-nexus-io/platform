@@ -58,6 +58,32 @@ def _resolve_model(model: str) -> str:
     return MODEL_ALIASES.get(model, model)
 
 
+def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
+    """Keep every model response in the language used by the latest user request."""
+    latest_user = next(
+        (
+            str(item.get("content", ""))
+            for item in reversed(messages)
+            if item.get("role") == "user"
+        ),
+        "",
+    )
+    if not latest_user:
+        return
+    policy = (
+        "Always answer in the same language as the user's latest request. "
+        "If the user writes in Serbian (Latin or Cyrillic), respond in Serbian; "
+        "otherwise use the language the user used. Keep product names, code, "
+        "API identifiers and technical terms unchanged where appropriate. "
+        "Do not switch to English merely because system instructions are in English."
+    )
+    system = next((item for item in messages if item.get("role") == "system"), None)
+    if system is None:
+        messages.insert(0, {"role": "system", "content": policy})
+    elif policy not in str(system.get("content", "")):
+        system["content"] = str(system.get("content", "")) + "\n" + policy
+
+
 def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
     # Qwen 2.5 3B is the local CPU Horizon fallback; a modestly warmer
     # temperature helps synthesis while keeping the 2K context footprint small.
@@ -125,7 +151,8 @@ async def _complete_with_tools(
     base, _ = _config()
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     tool_events: list[str] = []
-    working = list(messages)
+    working = [dict(item) for item in messages]
+    _apply_language_policy(working)
     if working and working[0].get("role") == "system":
         working[0]["content"] += (
             "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs."
@@ -280,6 +307,7 @@ async def _stream_response(
     messages[0]["content"] += (
         "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs. For Vector and Horizon, provide a concise high-level rationale summary and verification checks only; never reveal hidden chain-of-thought."
     )
+    _apply_language_policy(messages)
     calculator_expression = await _inject_calculator_result(messages)
     stats: dict[str, Any] = {}
     yield _chunk(identifier, created, model, {"role": "assistant"})

@@ -467,15 +467,61 @@ button:disabled {
     color: #ddd;
     font-size: 10px;
 }
-.agent-result-title span {
+.agent-result-title strong {
+    color: #ddd;
+    font-size: 10px;
+    font-weight: 700;
+}
+.agent-result-badges {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.agent-result-badges > span,
+.agent-tool-badge {
     color: #777;
     font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
 }
-.agent-result p {
-    margin: 14px 0 0;
+.agent-verdict {
+    padding: 4px 7px;
+    border: 1px solid #393939;
+    border-radius: 3px;
+}
+.agent-verdict.revise {
+    border-color: #6b5140;
+    color: #d0a486;
+}
+.agent-verdict.pass {
+    border-color: #3e5749;
+    color: #9db9a7;
+}
+.agent-results-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.agent-tool-badge {
+    padding: 5px 8px;
+    border: 1px solid #454545;
+    border-radius: 3px;
+    color: #c8a98e;
+}
+.agent-result-content {
+    margin-top: 14px;
     color: #bbb;
     font-size: 13px;
     line-height: 1.7;
+}
+.agent-result-content .markdown-body p:first-child {
+    margin-top: 0;
+}
+.agent-result-content .reasoning-summary {
+    margin-top: 0;
+}
+.agent-result-content .markdown-code {
     white-space: pre-wrap;
 }
 .key-create-form {
@@ -1323,9 +1369,22 @@ button:disabled {
     color: #666;
     font-size: 15px;
     cursor: pointer;
+    opacity: 0;
+    transition:
+        opacity 140ms ease,
+        color 140ms ease;
+}
+.recent-session-row:hover .recent-session-delete,
+.recent-session-row:focus-within .recent-session-delete {
+    opacity: 1;
 }
 .recent-session-delete:hover {
     color: #f5f0e7;
+}
+@media (hover: none) {
+    .recent-session-delete {
+        opacity: 1;
+    }
 }
 .recent-session-delete:disabled,
 .recent-session-item:disabled {
