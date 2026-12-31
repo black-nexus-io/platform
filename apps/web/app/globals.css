@@ -1406,3 +1406,89 @@ button:disabled {
         max-height: 170px;
     }
 }
+
+/* Chat rendering and compact four-mode selector */
+.quick-modes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+}
+.quick-mode {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.35;
+}
+.plan-price {
+    font:
+        500 38px/1.1 "Space Grotesk",
+        sans-serif !important;
+    margin: 15px 0 4px !important;
+    color: #f5f0e7 !important;
+}
+.plan-credit-count {
+    display: block;
+    color: #999;
+    font-size: 11px;
+    margin: 0 0 20px;
+}
+.markdown-body {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.markdown-body p {
+    margin: 0 0 12px;
+}
+.markdown-body h3 {
+    margin: 19px 0 10px;
+    color: #f2eee8;
+    font:
+        600 17px/1.35 "Space Grotesk",
+        sans-serif;
+}
+.markdown-body strong {
+    color: #f5f0e7;
+    font-weight: 700;
+}
+.markdown-body em {
+    font-style: italic;
+}
+.markdown-body code {
+    padding: 2px 5px;
+    border: 1px solid #333;
+    border-radius: 3px;
+    background: #191919;
+    color: #d7c2aa;
+    font-family: Consolas, monospace;
+    font-size: 0.92em;
+}
+.markdown-code {
+    overflow: auto;
+    margin: 14px 0;
+    padding: 15px;
+    border: 1px solid #303030;
+    border-radius: 5px;
+    background: #080808;
+    color: #d8d8d8;
+    font:
+        12px/1.65 Consolas,
+        monospace;
+    white-space: pre;
+}
+.markdown-code code {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+}
+.markdown-list-item {
+    margin: 5px 0 5px 7px;
+    padding-left: 5px;
+}
+.markdown-space {
+    height: 7px;
+}
+@media (max-width: 760px) {
+    .quick-modes {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}

@@ -19,3 +19,5 @@ build/
 
 # Local runtime data and private documents
 var/
+
+runtime/

@@ -63,6 +63,62 @@ const USER_ID =
   process.env.NEXT_PUBLIC_DEV_USER_ID ?? "00000000-0000-4000-8000-000000000002";
 const AGENT_ROLES = ["Architect", "Writer", "Critic", "Final Synthesis"];
 
+function MarkdownMessage({ content }: { content: string }) {
+  const inline = (value: string) =>
+    value.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, index) => {
+      if (part.startsWith("`") && part.endsWith("`"))
+        return <code key={index}>{part.slice(1, -1)}</code>;
+      if (part.startsWith("**") && part.endsWith("**"))
+        return <strong key={index}>{part.slice(2, -2)}</strong>;
+      if (part.startsWith("*") && part.endsWith("*"))
+        return <em key={index}>{part.slice(1, -1)}</em>;
+      return <span key={index}>{part}</span>;
+    });
+  const lines = content.split("\n");
+  const blocks: Array<{ kind: string; value: string }> = [];
+  let code = false;
+  let codeText = "";
+  for (const line of lines) {
+    if (line.trimStart().startsWith("```")) {
+      if (code) {
+        blocks.push({ kind: "code", value: codeText });
+        codeText = "";
+      }
+      code = !code;
+    } else if (code) codeText += line + "\n";
+    else if (/^#{1,6}\s/.test(line))
+      blocks.push({ kind: "heading", value: line.replace(/^#{1,6}\s/, "") });
+    else if (/^\s*[-*+]\s+/.test(line))
+      blocks.push({ kind: "list", value: line.replace(/^\s*[-*+]\s+/, "") });
+    else if (/^\s*\d+\.\s+/.test(line))
+      blocks.push({ kind: "list", value: line.replace(/^\s*\d+\.\s+/, "") });
+    else if (line.trim()) blocks.push({ kind: "paragraph", value: line });
+    else blocks.push({ kind: "space", value: "" });
+  }
+  if (codeText) blocks.push({ kind: "code", value: codeText });
+  return (
+    <div className="markdown-body">
+      {blocks.map((block, index) =>
+        block.kind === "code" ? (
+          <pre className="markdown-code" key={index}>
+            <code>{block.value}</code>
+          </pre>
+        ) : block.kind === "heading" ? (
+          <h3 key={index}>{inline(block.value)}</h3>
+        ) : block.kind === "list" ? (
+          <div className="markdown-list-item" key={index}>
+            • {inline(block.value)}
+          </div>
+        ) : block.kind === "paragraph" ? (
+          <p key={index}>{inline(block.value)}</p>
+        ) : (
+          <div className="markdown-space" key={index} />
+        ),
+      )}
+    </div>
+  );
+}
+
 export default function HomePage() {
   const [tab, setTab] = useState<
     "chat" | "agents" | "keys" | "billing" | "memory"
@@ -403,7 +459,16 @@ export default function HomePage() {
         const result = await runWarRoomStream(text);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
-        setMessages([...next, { role: "assistant", content: answer }]);
+        setMessages([
+          ...next,
+          {
+            role: "assistant",
+            content:
+              answer.length > 900 || answer.includes("```")
+                ? "Your War Room deliverable is ready in Live Artifact. Open the panel to review the full result and versions."
+                : answer,
+          },
+        ]);
         setAgentResults(
           (result.phases ?? []).map(
             (phase: { phase: string; status: string; output: string }) => ({
@@ -439,8 +504,17 @@ export default function HomePage() {
       });
       const answer =
         data.choices?.[0]?.message?.content ?? "No response returned.";
-      setMessages([...next, { role: "assistant", content: answer }]);
-      if (answer.length > 900 || answer.includes("```")) {
+      const opensArtifact = answer.length > 900 || answer.includes("```");
+      setMessages([
+        ...next,
+        {
+          role: "assistant",
+          content: opensArtifact
+            ? "Your deliverable is ready in Live Artifact. Open the panel to review the complete result."
+            : answer,
+        },
+      ]);
+      if (opensArtifact) {
         saveArtifact(
           answer.includes("```") ? "Code artifact" : "Generated document",
           answer,
@@ -952,7 +1026,9 @@ export default function HomePage() {
                     <div className="message-role">
                       {message.role === "user" ? "YOU" : "NEXUS"}
                     </div>
-                    <div className="message-content">{message.content}</div>
+                    <div className="message-content">
+                      <MarkdownMessage content={message.content} />
+                    </div>
                     {message.role === "assistant" && (
                       <div className="message-feedback">
                         <button
@@ -1457,7 +1533,16 @@ export default function HomePage() {
                 <article className="plan-card" key={plan.id}>
                   <p className="eyebrow">{plan.id.toUpperCase()}</p>
                   <h2>{plan.name}</h2>
-                  <strong>{plan.credits.toLocaleString()} credits</strong>
+                  <strong className="plan-price">
+                    {plan.id.toLowerCase().includes("starter")
+                      ? "$9"
+                      : plan.id.toLowerCase().includes("pro")
+                        ? "$29"
+                        : "$99"}
+                  </strong>
+                  <span className="plan-credit-count">
+                    {plan.credits.toLocaleString()} credits
+                  </span>
                   {plan.checkout_url ? (
                     <a
                       className="send-button plan-link"
