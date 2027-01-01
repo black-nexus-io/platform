@@ -2010,3 +2010,5 @@ button:disabled {
         animation: none !important;
     }
 }
+.neural-pulse.is-streaming span{transition:width .08s ease,filter .08s ease}
+.neural-pulse.is-streaming.pulse-phase-0 span:nth-child(1),.neural-pulse.is-streaming.pulse-phase-1 span:nth-child(2),.neural-pulse.is-streaming.pulse-phase-2 span:nth-child(3),.neural-pulse.is-streaming.pulse-phase-0 span:nth-child(4),.neural-pulse.is-streaming.pulse-phase-1 span:nth-child(5){width:5px;filter:brightness(1.5)}
