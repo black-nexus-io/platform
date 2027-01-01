@@ -76,6 +76,26 @@ type TrainingExample = {
   source: string;
   created_at: string;
 };
+type KnowledgeDocument = {
+  id: string;
+  title: string;
+  filename: string;
+  mime_type: string;
+  byte_size: number;
+  verified_for_training: boolean;
+  domain_slug: string;
+  jurisdiction: string;
+  source_reference: string | null;
+  license_attested: boolean;
+  status: string;
+  created_at: string | null;
+};
+type DomainPack = {
+  slug: string;
+  name: string;
+  description: string;
+  sources: Array<{ title: string; publisher: string; url: string; jurisdiction: string; verification_status: string }>;
+};
 type Usage = {
   summary: {
     request_count: number;
@@ -370,7 +390,7 @@ function AssistantMessage({ content }: { content: string }) {
 
 export default function HomePage() {
   const [tab, setTab] = useState<
-    "chat" | "agents" | "arena" | "keys" | "docs" | "billing" | "memory"
+    "chat" | "agents" | "arena" | "keys" | "docs" | "billing" | "memory" | "knowledge"
   >("chat");
   const [sessionToken, setSessionToken] = useState("");
   const [signedInEmail, setSignedInEmail] = useState("");
@@ -429,6 +449,14 @@ export default function HomePage() {
   const [arenaResults, setArenaResults] = useState<Array<{ model: string; content: string }>>([]);
   const [arenaWinner, setArenaWinner] = useState("");
   const [arenaSaved, setArenaSaved] = useState(false);
+  const [knowledgeDocuments, setKnowledgeDocuments] = useState<KnowledgeDocument[]>([]);
+  const [domainPacks, setDomainPacks] = useState<DomainPack[]>([]);
+  const [knowledgeFile, setKnowledgeFile] = useState<File | null>(null);
+  const [knowledgeUploading, setKnowledgeUploading] = useState(false);
+  const [knowledgeDomainSlug, setKnowledgeDomainSlug] = useState("everyday");
+  const [knowledgeJurisdiction, setKnowledgeJurisdiction] = useState("");
+  const [knowledgeSourceReference, setKnowledgeSourceReference] = useState("");
+  const [knowledgeLicenseAttested, setKnowledgeLicenseAttested] = useState(false);
 
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [newKey, setNewKey] = useState("");
@@ -558,6 +586,19 @@ export default function HomePage() {
       setTrainingExamples(dataset.examples ?? []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load memory");
+    }
+  }, [api]);
+
+  const loadKnowledge = useCallback(async () => {
+    try {
+      const [documents, packs] = await Promise.all([
+        api("/api/v1/knowledge/documents"),
+        api("/api/v1/knowledge/domain-packs"),
+      ]);
+      setKnowledgeDocuments(documents ?? []);
+      setDomainPacks(packs ?? []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load Knowledge Base");
     }
   }, [api]);
 
@@ -1149,6 +1190,103 @@ export default function HomePage() {
     }
   }
 
+  async function uploadKnowledgeDocument(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!knowledgeFile) return;
+    setKnowledgeUploading(true);
+    setError("");
+    try {
+      const form = event.currentTarget;
+      const body = new FormData();
+      body.append("file", knowledgeFile);
+      body.append("domain_slug", knowledgeDomainSlug);
+      body.append("jurisdiction", knowledgeJurisdiction.trim());
+      body.append("source_reference", knowledgeSourceReference.trim());
+      body.append("license_attested", String(knowledgeLicenseAttested));
+      const headers = new Headers();
+      const storedToken = window.localStorage.getItem("nexus_session");
+      if (PRODUCTION_MODE && storedToken) headers.set("Authorization", "Bearer " + storedToken);
+      else if (!PRODUCTION_MODE) {
+        headers.set("X-Tenant-ID", TENANT_ID);
+        headers.set("X-Dev-User-ID", USER_ID);
+      }
+      const response = await fetch(API_BASE + "/api/v1/knowledge/documents", {
+        method: "POST", headers, body, cache: "no-store",
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.detail ?? "Document upload failed");
+      setKnowledgeFile(null);
+      setKnowledgeJurisdiction("");
+      setKnowledgeSourceReference("");
+      setKnowledgeLicenseAttested(false);
+      form.reset();
+      await loadKnowledge();
+      setMemoryNotice("Document indexed in your private Knowledge Base.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Document upload failed");
+    } finally {
+      setKnowledgeUploading(false);
+    }
+  }
+
+  async function setKnowledgeTrainingApproval(document: KnowledgeDocument) {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/v1/knowledge/documents/" + document.id + "/training-approval", {
+        method: "PUT",
+        body: JSON.stringify({ approved: !document.verified_for_training }),
+      });
+      await loadKnowledge();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Document approval failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteKnowledgeDocument(id: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/api/v1/knowledge/documents/" + id, { method: "DELETE" });
+      await loadKnowledge();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Document deletion failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function exportVerifiedTrainingData() {
+    setError("");
+    try {
+      const headers = new Headers();
+      const storedToken = window.localStorage.getItem("nexus_session");
+      if (PRODUCTION_MODE && storedToken) headers.set("Authorization", "Bearer " + storedToken);
+      else if (!PRODUCTION_MODE) {
+        headers.set("X-Tenant-ID", TENANT_ID);
+        headers.set("X-Dev-User-ID", USER_ID);
+      }
+      const response = await fetch(API_BASE + "/api/v1/knowledge/training-export.jsonl", {
+        headers, cache: "no-store",
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.detail ?? "Training export failed");
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "black-nexus-verified-training.jsonl";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Training export failed");
+    }
+  }
+
   async function createMemory(event: FormEvent) {
     event.preventDefault();
     if (!memoryDraft.trim()) return;
@@ -1504,6 +1642,15 @@ export default function HomePage() {
         >
           <span>04</span> Personal memory
         </button>
+        <button
+          className={"nav-item " + (tab === "knowledge" ? "active" : "")}
+          onClick={() => {
+            setTab("knowledge");
+            void loadKnowledge();
+          }}
+        >
+          <span>05</span> Knowledge Base
+        </button>
         <div className="recent-sessions">
           <div className="recent-sessions-heading">RECENT SESSIONS</div>
           {recentSessions.length === 0 ? (
@@ -1546,13 +1693,13 @@ export default function HomePage() {
             void loadKeys();
           }}
         >
-          <span>05</span> API keys
+          <span>06</span> API keys
         </button>
         <button
           className={"nav-item " + (tab === "docs" ? "active" : "")}
           onClick={() => setTab("docs")}
         >
-          <span>06</span> SDK &amp; API docs
+          <span>07</span> SDK &amp; API docs
         </button>
         <div className="sidebar-label platform-label">ACCOUNT</div>
         <button
@@ -1563,7 +1710,7 @@ export default function HomePage() {
             void loadUsage();
           }}
         >
-          <span>07</span> Billing &amp; Usage
+          <span>08</span> Billing &amp; Usage
         </button>
         <div className="sidebar-account">
           <div className="sidebar-account-label">SIGNED IN</div>
@@ -1599,9 +1746,11 @@ export default function HomePage() {
                     ? "DEVELOPER API"
                     : tab === "docs"
                       ? "SDK & API DOCS"
-                      : tab === "billing"
-                        ? "BILLING & USAGE"
-                        : "PERSONAL MEMORY"}
+                      : tab === "knowledge"
+                        ? "KNOWLEDGE BASE"
+                        : tab === "billing"
+                          ? "BILLING & USAGE"
+                          : "PERSONAL MEMORY"}
           </div>
           <div className="topbar-model">
             <div
@@ -2741,6 +2890,126 @@ export default function HomePage() {
                   )}
                 </article>
               ))}
+            </section>
+          </div>
+        )}
+        {tab === "knowledge" && (
+          <div className="tool-page knowledge-page">
+            <div className="tool-heading">
+              <p className="eyebrow">NEXUS KNOWLEDGE / PRIVATE SOURCES</p>
+              <h1>Your source library.</h1>
+              <p>
+                Upload your own manuals, scripts, laws and reference documents.
+                Retrieved passages are isolated to your account and cited in model responses.
+                Files up to 12 MB are supported: PDF, DOCX, TXT, MD, PY, SQL and CSV. Add the jurisdiction and source details so NEXUS can distinguish standards that vary by country.
+              </p>
+            </div>
+            <form className="knowledge-upload-form" onSubmit={uploadKnowledgeDocument}>
+              <label className="field-label" htmlFor="knowledge-file">ADD A PRIVATE SOURCE</label>
+              <input
+                id="knowledge-file"
+                type="file"
+                accept=".pdf,.docx,.txt,.md,.py,.sql,.csv"
+                onChange={(event) => setKnowledgeFile(event.target.files?.[0] ?? null)}
+              />
+              <label className="field-label" htmlFor="knowledge-domain">INDUSTRY / DOMAIN PACK</label>
+              <select id="knowledge-domain" value={knowledgeDomainSlug} onChange={(event) => setKnowledgeDomainSlug(event.target.value)}>
+                {domainPacks.map((pack) => <option key={pack.slug} value={pack.slug}>{pack.name}</option>)}
+              </select>
+              <label className="field-label" htmlFor="knowledge-jurisdiction">JURISDICTION / COUNTRY</label>
+              <input
+                id="knowledge-jurisdiction"
+                value={knowledgeJurisdiction}
+                onChange={(event) => setKnowledgeJurisdiction(event.target.value)}
+                placeholder="e.g. Montenegro, EU, United States, International"
+                maxLength={120}
+                required
+              />
+              <label className="field-label" htmlFor="knowledge-reference">SOURCE REFERENCE (OPTIONAL)</label>
+              <input
+                id="knowledge-reference"
+                value={knowledgeSourceReference}
+                onChange={(event) => setKnowledgeSourceReference(event.target.value)}
+                placeholder="Official URL, document number, author or edition"
+                maxLength={1000}
+              />
+              <label className="knowledge-license-attestation">
+                <input type="checkbox" checked={knowledgeLicenseAttested} onChange={(event) => setKnowledgeLicenseAttested(event.target.checked)} />
+                <span>I have the right to upload and process this document and have removed sensitive personal data.</span>
+              </label>
+              <button className="send-button" type="submit" disabled={!knowledgeFile || !knowledgeJurisdiction.trim() || !knowledgeLicenseAttested || knowledgeUploading}>
+                {knowledgeUploading ? "INDEXING SOURCE..." : "UPLOAD & INDEX"}
+              </button>
+            </form>
+            <div className="key-list-heading">
+              <span>YOUR PRIVATE DOCUMENTS / {knowledgeDocuments.length}</span>
+              <button onClick={() => void loadKnowledge()}>REFRESH</button>
+            </div>
+            {knowledgeDocuments.length === 0 ? (
+              <p className="empty-keys">No source documents uploaded yet.</p>
+            ) : (
+              <div className="knowledge-document-list">
+                {knowledgeDocuments.map((document) => (
+                  <article className="knowledge-document" key={document.id}>
+                    <div className="knowledge-document-main">
+                      <strong>{document.title}</strong>
+                      <small>{document.filename} · {(document.byte_size / 1024).toFixed(0)} KB · {document.status}</small>
+                      <small>{document.domain_slug} · {document.jurisdiction}{document.source_reference ? " · " + document.source_reference : ""}</small>
+                      <small>{document.verified_for_training ? "Verified for training" : "Private retrieval only — not approved for training"}</small>
+                    </div>
+                    <div className="knowledge-document-actions">
+                      <button
+                        className="send-button"
+                        type="button"
+                        onClick={() => void setKnowledgeTrainingApproval(document)}
+                        disabled={busy || !trainingOptIn}
+                        title={!trainingOptIn ? "Enable Training Data Vault opt-in first" : "Explicitly approve or revoke this source for training"}
+                      >
+                        {document.verified_for_training ? "REVOKE TRAINING" : "VERIFY FOR TRAINING"}
+                      </button>
+                      <button className="revoke-button" type="button" onClick={() => void deleteKnowledgeDocument(document.id)} disabled={busy}>
+                        DELETE
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            <div className="key-list-heading knowledge-pack-heading">
+              <span>DOMAIN KNOWLEDGE PACKS / OFFICIAL SOURCE DIRECTORY</span>
+              <span>{domainPacks.length} INDUSTRIES</span>
+            </div>
+            <p className="knowledge-disclaimer">
+              These packs catalogue authoritative source portals; they are not full-text mirrors.
+              Jurisdiction, edition, effective date and reuse rights must be checked before relying on or approving a document for training.
+            </p>
+            <div className="domain-pack-grid">
+              {domainPacks.map((pack) => (
+                <article className="domain-pack" key={pack.slug}>
+                  <strong>{pack.name}</strong>
+                  <p>{pack.description}</p>
+                  <ul>
+                    {pack.sources.map((source) => (
+                      <li key={source.url}>
+                        <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
+                        <small>{source.publisher} · {source.jurisdiction}</small>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+            </div>
+            <section className="training-vault knowledge-training-export">
+              <div className="key-list-heading">
+                <span>FINE-TUNING DATASET EXPORT</span>
+                <button onClick={() => void exportVerifiedTrainingData()} disabled={!trainingOptIn}>
+                  EXPORT VERIFIED JSONL
+                </button>
+              </div>
+              <p className="knowledge-disclaimer">
+                Export is available only with Training Data Vault opt-in. It combines explicitly opted-in
+                War Room/Arena preference pairs with documents you have individually verified for training.
+              </p>
             </section>
           </div>
         )}

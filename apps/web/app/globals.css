@@ -2106,3 +2106,45 @@ button:disabled {
   .profession-demo-tabs button { flex: 0 0 auto; }
   .profession-demo-grid { grid-template-columns: 1fr; gap: 10px; }
 }
+
+
+/* Private Knowledge Base and source directory */
+.knowledge-upload-form {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px;
+  align-items: end; max-width: 980px; margin: 20px 0 28px; padding: 20px;
+  border: 1px solid #303030; border-radius: 6px; background: #101010;
+}
+.knowledge-upload-form .field-label { grid-column: 1 / -1; }
+.knowledge-upload-form input[type="file"] {
+  width: 100%; min-width: 0; padding: 12px; border: 1px solid #383838;
+  border-radius: 4px; background: #090909; color: #bbb; font-size: 11px;
+}
+.knowledge-document-list { display: grid; gap: 9px; margin-bottom: 28px; }
+.knowledge-document { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px; border: 1px solid #2c2c2c; border-radius: 5px; background: #0d0d0d; }
+.knowledge-document-main { display: grid; gap: 5px; min-width: 0; }
+.knowledge-document-main strong { color: #e5e5e5; font-size: 12px; }
+.knowledge-document-main small,.domain-pack li small { color: #858585; font-size: 10px; line-height: 1.5; }
+.knowledge-document-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.knowledge-document-actions button { font-size: 8px; }
+.knowledge-pack-heading { margin-top: 26px; }
+.knowledge-disclaimer { max-width: 900px; color: #858585; font-size: 11px; line-height: 1.7; }
+.domain-pack-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 18px 0 28px; }
+.domain-pack { padding: 16px; border: 1px solid #2d2d2d; border-radius: 5px; background: #0e0e0e; }
+.domain-pack > strong { color: #eee; font-size: 12px; }
+.domain-pack > p { color: #929292; font-size: 10px; line-height: 1.6; }
+.domain-pack ul { display: grid; gap: 9px; margin: 12px 0 0; padding-left: 16px; }
+.domain-pack li a { color: #ddd; font-size: 11px; text-decoration: underline; text-underline-offset: 3px; }
+.domain-pack li small { display: block; }
+.knowledge-training-export { margin-top: 20px; }
+@media (max-width: 760px) {
+  .knowledge-upload-form { grid-template-columns: 1fr; }
+  .knowledge-document { align-items: flex-start; flex-direction: column; }
+  .domain-pack-grid { grid-template-columns: 1fr; }
+}
+
+.knowledge-upload-form select,.knowledge-upload-form input:not([type="file"]):not([type="checkbox"]) {
+  width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #383838;
+  border-radius: 4px; background: #090909; color: #ddd; font-size: 11px;
+}
+.knowledge-license-attestation { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 10px; color: #aaa; font-size: 11px; line-height: 1.6; }
+.knowledge-license-attestation input { margin-top: 3px; accent-color: #eee; }

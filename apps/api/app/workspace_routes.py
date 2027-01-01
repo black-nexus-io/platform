@@ -52,26 +52,10 @@ class TrainingFeedback(BaseModel):
 
 
 async def _embedding(value: str) -> str:
-    """Create a local 768-dimensional embedding with the self-hosted Ollama model."""
-    base_url = os.getenv("NEXUS_EMBEDDING_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-    model = os.getenv("NEXUS_EMBEDDING_MODEL", "nomic-embed-text:latest")
-    try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            response = await client.post(
-                f"{base_url}/api/embed", json={"model": model, "input": value}
-            )
-            response.raise_for_status()
-            payload = response.json()
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status_code=503, detail="Local NEXUS embedding model is unavailable"
-        ) from exc
-    vectors = payload.get("embeddings")
-    if not isinstance(vectors, list) or not vectors or len(vectors[0]) != 768:
-        raise HTTPException(
-            status_code=502, detail="Local embedding model returned an invalid vector"
-        )
-    return "[" + ",".join(f"{float(item):.8f}" for item in vectors[0]) + "]"
+    """Create a local 768-dimensional embedding through the authenticated model gateway."""
+    from app.knowledge_routes import _embed_many
+
+    return (await _embed_many([value]))[0]
 
 
 def _memory_row(row: Any) -> dict[str, Any]:
@@ -209,6 +193,11 @@ async def run_war_room(
             .all()
         )
         memory_context = "\n".join(f"[{row['category']}] {row['content']}" for row in memory_rows)
+        from app.knowledge_routes import retrieve_knowledge_context
+
+        knowledge_context = await retrieve_knowledge_context(db, access, payload.task)
+        if knowledge_context:
+            memory_context += "\n\nKNOWLEDGE CONTEXT (private excerpts and official-source directory pointers):\n" + knowledge_context
         plan = await stage(
             0,
             "Plan",
