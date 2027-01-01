@@ -33,14 +33,14 @@ async def require_gateway_key(request: Request, call_next):
 
 class Message(BaseModel):
     role: str = Field(pattern="^(system|user|assistant)$")
-    content: str = Field(min_length=1, max_length=100_000)
+    content: str | list[dict[str, Any]] = Field(...)
 
 
 class ChatRequest(BaseModel):
     model: str | None = None
     messages: list[Message] = Field(min_length=1, max_length=100)
     temperature: float = Field(default=0.7, ge=0, le=2)
-    max_tokens: int = Field(default=1024, ge=1, le=8192)
+    max_tokens: int = Field(default=768, ge=1, le=8192)
     stream: bool = False
 
 
@@ -49,7 +49,7 @@ MODEL_ALIASES = {
     "Nexus 1 Vector": "gemma3:4b",
     "Nexus 1 Horizon": "qwen2.5:3b",
 }
-MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 2048}
+MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 3072, "Nexus 1 Horizon": 2048}
 TOOL_LABELS = {
     "web_search": "WEB SEARCH",
     "url_fetch": "URL FETCH",
@@ -73,11 +73,44 @@ def _resolve_model(model: str) -> str:
     return MODEL_ALIASES.get(model, model)
 
 
+def _message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\\n".join(str(part.get("text", "")) for part in content if isinstance(part, dict) and part.get("type") == "text")
+    return ""
+
+
+def _ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    converted = []
+    for item in messages:
+        content = item.get("content", "")
+        if not isinstance(content, list):
+            converted.append(dict(item))
+            continue
+        text_parts, images = [], []
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "text":
+                text_parts.append(str(part.get("text", "")))
+            elif part.get("type") == "image_url":
+                image_url = part.get("image_url", {})
+                url = image_url.get("url", "") if isinstance(image_url, dict) else ""
+                if isinstance(url, str) and "base64," in url:
+                    images.append(url.split("base64,", 1)[1])
+        entry = {"role": item.get("role", "user"), "content": "\\n".join(text_parts) or "Analyze the attached image."}
+        if images:
+            entry["images"] = images[:4]
+        converted.append(entry)
+    return converted
+
+
 def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
     """Keep every model response in the language used by the latest user request."""
     latest_user = next(
         (
-            str(item.get("content", ""))
+            _message_text(item.get("content", ""))
             for item in reversed(messages)
             if item.get("role") == "user"
         ),
@@ -113,7 +146,7 @@ def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
 def _requested_arithmetic_expression(messages: list[dict[str, Any]]) -> str | None:
     """Extract a simple explicit arithmetic request for deterministic calculator execution."""
     user_text = "\n".join(
-        str(item.get("content", ""))
+        _message_text(item.get("content", ""))
         for item in messages
         if item.get("role") == "user"
     )
@@ -182,10 +215,10 @@ async def _complete_with_tools(
                     f"{base}/api/chat",
                     json={
                         "model": local_model,
-                        "messages": working,
+                        "messages": _ollama_messages(working),
                         "tools": TOOL_DEFINITIONS,
                         "stream": False,
-                        "keep_alive": "30m",
+                        "keep_alive": "5m",
                         "options": _options(model, temperature, max_tokens),
                     },
                 )
@@ -247,10 +280,10 @@ async def _stream_once(
                 f"{base}/api/chat",
                 json={
                     "model": local_model,
-                    "messages": messages,
+                    "messages": _ollama_messages(messages),
                     "tools": TOOL_DEFINITIONS,
                     "stream": True,
-                    "keep_alive": "30m",
+                    "keep_alive": "5m",
                     "options": _options(model, temperature, max_tokens),
                 },
             ) as response:
@@ -405,6 +438,25 @@ async def ready() -> dict[str, str]:
         ) from exc
     return {"status": "ready", "provider": "ollama"}
 
+
+
+@app.post("/v1/embeddings")
+async def embeddings(payload: dict[str, Any]) -> dict[str, Any]:
+    base, _ = _config()
+    model = str(payload.get("model") or "nomic-embed-text:latest")
+    input_value = payload.get("input", "")
+    if not isinstance(input_value, (str, list)):
+        raise HTTPException(status_code=400, detail="Embedding input must be text or a list of text")
+    try:
+        async with httpx.AsyncClient(timeout=90, headers=_upstream_headers()) as client:
+            response = await client.post(f"{base}/api/embed", json={"model": model, "input": input_value})
+            response.raise_for_status()
+        vectors = response.json().get("embeddings", [])
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=503, detail="Self-hosted embedding runtime unavailable") from exc
+    if not isinstance(vectors, list) or not vectors:
+        raise HTTPException(status_code=502, detail="Embedding model returned no vectors")
+    return {"object": "list", "model": model, "data": [{"object": "embedding", "index": i, "embedding": vector} for i, vector in enumerate(vectors)]}
 
 
 @app.get("/v1/models")

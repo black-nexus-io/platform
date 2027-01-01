@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 import hmac, os
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -24,6 +24,15 @@ async def tags(request: Request):
         r = await client.get(f"{BASE}/api/tags")
         r.raise_for_status()
         return r.json()
+@app.post("/api/embed")
+async def embed(request: Request):
+    authorize(request)
+    body = await request.json()
+    async with httpx.AsyncClient(timeout=90) as client:
+        response = await client.post(f"{BASE}/api/embed", json=body)
+        response.raise_for_status()
+        return response.json()
+
 @app.post("/api/chat")
 async def chat(request: Request):
     authorize(request)

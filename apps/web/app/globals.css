@@ -1824,3 +1824,189 @@ button:disabled {
     animation: none;
   }
 }
+
+/* Neural Pulse, multimodal composer and artifact rendering. */
+.neural-pulse {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 20px;
+    margin-right: 7px;
+}
+.neural-pulse span {
+    display: block;
+    width: 3px;
+    height: 5px;
+    border-radius: 3px;
+    background: #aaa;
+    opacity: 0.7;
+    animation: neural-idle 2.4s ease-in-out infinite;
+}
+.neural-pulse span:nth-child(2),
+.neural-pulse span:nth-child(4) {
+    height: 9px;
+    animation-delay: 0.18s;
+}
+.neural-pulse span:nth-child(3) {
+    height: 13px;
+    animation-delay: 0.36s;
+}
+.neural-pulse span:nth-child(5) {
+    animation-delay: 0.54s;
+}
+.neural-pulse.is-streaming span {
+    background: #f2f2f2;
+    opacity: 1;
+    animation: neural-stream 0.52s ease-in-out infinite alternate;
+}
+.neural-pulse.is-streaming span:nth-child(2) {
+    animation-delay: 0.08s;
+}
+.neural-pulse.is-streaming span:nth-child(3) {
+    animation-delay: 0.16s;
+}
+.neural-pulse.is-streaming span:nth-child(4) {
+    animation-delay: 0.24s;
+}
+.neural-pulse.is-streaming span:nth-child(5) {
+    animation-delay: 0.32s;
+}
+@keyframes neural-idle {
+    0%,
+    100% {
+        transform: scaleY(0.65);
+        opacity: 0.45;
+    }
+    50% {
+        transform: scaleY(1.15);
+        opacity: 0.9;
+    }
+}
+@keyframes neural-stream {
+    from {
+        transform: scaleY(0.45);
+        box-shadow: 0 0 0 #fff0;
+    }
+    to {
+        transform: scaleY(1.65);
+        box-shadow: 0 0 9px #fff8;
+    }
+}
+.message-followups {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin: 0 0 12px;
+}
+.message-followups button,
+.upload-image-button {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid #383838;
+    border-radius: 4px;
+    background: #141414;
+    color: #bbb;
+    font-size: 9px;
+    letter-spacing: 0.04em;
+}
+.message-followups button:hover,
+.upload-image-button:hover {
+    border-color: #aaa;
+    color: #fff;
+}
+.composer-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.upload-image-button {
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+}
+.upload-image-button input {
+    display: none;
+}
+.composer-attachment {
+    position: relative;
+    width: 54px;
+    height: 42px;
+}
+.composer-attachment img,
+.message-image-list img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border: 1px solid #444;
+    border-radius: 4px;
+}
+.composer-attachment button {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 1px solid #666;
+    border-radius: 50%;
+    background: #111;
+    color: #fff;
+    line-height: 15px;
+}
+.message-image-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+.message-image-list img {
+    width: 132px;
+    height: 92px;
+}
+.artifact-code-preview,
+.diagram-preview {
+    margin-top: 14px;
+    border: 1px solid #303030;
+    border-radius: 5px;
+    overflow: hidden;
+    background: #0d0d0d;
+}
+.artifact-code-label {
+    padding: 10px 12px;
+    border-bottom: 1px solid #303030;
+    color: #999;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+}
+.artifact-code-preview .artifact-content {
+    margin: 0;
+    border: 0;
+}
+.diagram-preview {
+    padding: 14px;
+    overflow-x: auto;
+}
+.diagram-preview svg {
+    display: block;
+    min-width: 300px;
+    width: 100%;
+    max-height: 260px;
+}
+.diagram-preview pre {
+    margin: 12px 0 0;
+    padding: 10px;
+    border-top: 1px solid #303030;
+    color: #aaa;
+    white-space: pre-wrap;
+    font:
+        10px/1.6 Consolas,
+        monospace;
+}
+@media (prefers-reduced-motion: reduce) {
+    .neural-pulse span {
+        animation: none !important;
+    }
+}

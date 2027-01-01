@@ -3,7 +3,12 @@
 import Image from "next/image";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
-type Message = { role: "user" | "assistant"; content: string };
+type ImageAttachment = { name: string; type: string; dataUrl: string };
+type Message = {
+  role: "user" | "assistant";
+  content: string;
+  images?: ImageAttachment[];
+};
 type RecentSession = {
   id: string;
   title: string;
@@ -167,6 +172,121 @@ function MarkdownMessage({ content }: { content: string }) {
   );
 }
 
+function DiagramPreview({ source }: { source: string }) {
+  const nodes = new Map<string, string>();
+  const edges: Array<[string, string]> = [];
+  for (const rawLine of source.split("\n")) {
+    const line = rawLine.trim();
+    if (!line || /^(flowchart|graph)\s/i.test(line) || line.startsWith("%%"))
+      continue;
+    const parts = line.split(/\s*-->\s*/);
+    let previous = "";
+    for (const part of parts) {
+      const match = part.match(
+        /^([A-Za-z0-9_]+)(?:\[([^\]]+)\]|\{([^}]+)\})?$/,
+      );
+      if (!match) continue;
+      const id = match[1];
+      nodes.set(id, (match[2] || match[3] || id).slice(0, 42));
+      if (previous) edges.push([previous, id]);
+      previous = id;
+    }
+  }
+  const items = Array.from(nodes.entries());
+  const width = Math.max(300, items.length * 220 + 40);
+  return (
+    <div className="diagram-preview">
+      {items.length ? (
+        <svg
+          viewBox={"0 0 " + width + " 150"}
+          role="img"
+          aria-label="Generated flowchart"
+        >
+          <defs>
+            <marker
+              id="nexus-arrow"
+              markerWidth="8"
+              markerHeight="8"
+              refX="6"
+              refY="3"
+              orient="auto"
+            >
+              <path d="M0,0 L0,6 L7,3 z" fill="#aaa" />
+            </marker>
+          </defs>
+          {edges.map(([from, to], index) => {
+            const a = items.findIndex(([id]) => id === from);
+            const b = items.findIndex(([id]) => id === to);
+            return (
+              <line
+                key={from + "-" + to + "-" + index}
+                x1={a * 220 + 190}
+                y1="72"
+                x2={b * 220 + 30}
+                y2="72"
+                stroke="#777"
+                strokeWidth="1.5"
+                markerEnd="url(#nexus-arrow)"
+              />
+            );
+          })}
+          {items.map(([id, label], index) => (
+            <g key={id}>
+              <rect
+                x={index * 220 + 20}
+                y="40"
+                width="170"
+                height="64"
+                rx="7"
+                fill="#171717"
+                stroke="#777"
+              />
+              <text
+                x={index * 220 + 105}
+                y="76"
+                fill="#eee"
+                fontSize="12"
+                textAnchor="middle"
+              >
+                {label}
+              </text>
+            </g>
+          ))}
+        </svg>
+      ) : (
+        <p>
+          Diagram source could not be parsed. Review the Mermaid code below.
+        </p>
+      )}
+      <pre>{source}</pre>
+    </div>
+  );
+}
+
+function ArtifactPreview({ content }: { content: string }) {
+  const fence = String.fromCharCode(96).repeat(3);
+  const diagram = content.match(
+    new RegExp(fence + "mermaid\\s*([\\s\\S]*?)" + fence, "i"),
+  );
+  const code = content.match(
+    new RegExp(fence + "([a-zA-Z0-9_+-]*)\\s*([\\s\\S]*?)" + fence),
+  );
+  if (diagram) return <DiagramPreview source={diagram[1].trim()} />;
+  if (code)
+    return (
+      <div className="artifact-code-preview">
+        <div className="artifact-code-label">{code[1] || "CODE"} / PREVIEW</div>
+        <pre className="artifact-content">
+          <code>{code[2].trim()}</code>
+        </pre>
+        {content.replace(code[0], "").trim() && (
+          <MarkdownMessage content={content.replace(code[0], "").trim()} />
+        )}
+      </div>
+    );
+  return <pre className="artifact-content">{content}</pre>;
+}
+
 function AssistantMessage({ content }: { content: string }) {
   const marker = content.search(/^### THOUGHT PROCESS\s*$/im);
   if (marker < 0) return <MarkdownMessage content={content} />;
@@ -217,6 +337,8 @@ export default function HomePage() {
   const [memoryNotice, setMemoryNotice] = useState("");
   const [memoryUndoId, setMemoryUndoId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
+  const [streamPulse, setStreamPulse] = useState(0);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
   const [task, setTask] = useState("");
@@ -260,7 +382,8 @@ export default function HomePage() {
       typeof window !== "undefined"
         ? window.localStorage.getItem("nexus_session")
         : null;
-    if (PRODUCTION_MODE && storedToken) headers.set("Authorization", "Bearer " + storedToken);
+    if (PRODUCTION_MODE && storedToken)
+      headers.set("Authorization", "Bearer " + storedToken);
     else if (!PRODUCTION_MODE) {
       headers.set("X-Tenant-ID", TENANT_ID);
       headers.set("X-Dev-User-ID", USER_ID);
@@ -315,7 +438,9 @@ export default function HomePage() {
 
   async function purchasePlan(planId: string) {
     if (!window.localStorage.getItem("nexus_session")) {
-      setError("Sign in to your BLACK NEXUS account before purchasing credits.");
+      setError(
+        "Sign in to your BLACK NEXUS account before purchasing credits.",
+      );
       return;
     }
     setBusy(true);
@@ -330,7 +455,9 @@ export default function HomePage() {
         throw new Error("Whop returned an invalid checkout URL");
       window.location.assign(target.toString());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to create Whop checkout");
+      setError(
+        e instanceof Error ? e.message : "Unable to create Whop checkout",
+      );
       setBusy(false);
     }
   }
@@ -359,7 +486,7 @@ export default function HomePage() {
   }, [api]);
 
   useEffect(() => {
-    if (window.location.search.includes('register=1')) setAuthMode('register');
+    if (window.location.search.includes("register=1")) setAuthMode("register");
     const stored = window.localStorage.getItem("nexus_session") ?? "";
     setSessionToken(stored);
     setSignedInEmail(window.localStorage.getItem("nexus_user_email") ?? "");
@@ -498,7 +625,8 @@ export default function HomePage() {
   async function runWarRoomStream(taskText: string) {
     const headers = new Headers({ "Content-Type": "application/json" });
     const token = window.localStorage.getItem("nexus_session");
-    if (PRODUCTION_MODE && token) headers.set("Authorization", `Bearer ${token}`);
+    if (PRODUCTION_MODE && token)
+      headers.set("Authorization", `Bearer ${token}`);
     else if (!PRODUCTION_MODE) {
       headers.set("X-Tenant-ID", TENANT_ID);
       headers.set("X-Dev-User-ID", USER_ID);
@@ -591,11 +719,22 @@ export default function HomePage() {
 
   async function sendChat(event: FormEvent) {
     event.preventDefault();
-    const text = prompt.trim();
+    const selectedImages = attachments;
+    const text =
+      prompt.trim() ||
+      (selectedImages.length ? "Analyze the attached image(s)." : "");
     if (!text || busy) return;
-    const next = [...messages, { role: "user" as const, content: text }];
+    const next = [
+      ...messages,
+      {
+        role: "user" as const,
+        content: text,
+        ...(selectedImages.length ? { images: selectedImages } : {}),
+      },
+    ];
     setMessages(next);
     setPrompt("");
+    setAttachments([]);
     setBusy(true);
     setError("");
     try {
@@ -633,15 +772,17 @@ export default function HomePage() {
         }
         return;
       }
-      const selectedModel =
-        quickMode === "fast"
+      const selectedModel = selectedImages.length
+        ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
+        : quickMode === "fast"
           ? (models.find((item) => /pulse/i.test(item.id))?.id ?? model)
           : quickMode === "deep"
             ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
             : model;
       const headers = new Headers({ "Content-Type": "application/json" });
       const token = window.localStorage.getItem("nexus_session");
-      if (PRODUCTION_MODE && token) headers.set("Authorization", `Bearer ${token}`);
+      if (PRODUCTION_MODE && token)
+        headers.set("Authorization", `Bearer ${token}`);
       else if (!PRODUCTION_MODE) {
         headers.set("X-Tenant-ID", TENANT_ID);
         headers.set("X-Dev-User-ID", USER_ID);
@@ -654,10 +795,24 @@ export default function HomePage() {
         body: JSON.stringify({
           model: selectedModel,
           session_id: activeSessionId,
-          messages: next,
+          messages: next.slice(-4).map((item, index, list) => {
+            if (index === list.length - 1 && item.images?.length) {
+              return {
+                role: item.role,
+                content: [
+                  { type: "text", text: item.content },
+                  ...item.images.map((image) => ({
+                    type: "image_url",
+                    image_url: { url: image.dataUrl },
+                  })),
+                ],
+              };
+            }
+            return { role: item.role, content: item.content };
+          }),
           temperature: quickMode === "deep" ? 0.25 : 0.7,
           max_tokens:
-            quickMode === "fast" ? 512 : quickMode === "deep" ? 2048 : 1024,
+            quickMode === "fast" ? 512 : quickMode === "deep" ? 1024 : 768,
           stream: true,
         }),
       });
@@ -713,6 +868,7 @@ export default function HomePage() {
           const delta = data.choices?.[0]?.delta?.content;
           if (typeof delta === "string" && delta) {
             answer += delta;
+            setStreamPulse((value) => value + 1);
             setMessages([...next, { role: "assistant", content: answer }]);
           }
         }
@@ -921,11 +1077,12 @@ export default function HomePage() {
   async function exportTrainingData() {
     try {
       const token = window.localStorage.getItem("nexus_session");
-      const headers: Record<string, string> = PRODUCTION_MODE && token
-        ? { Authorization: `Bearer ${token}` }
-        : !PRODUCTION_MODE
-          ? { "X-Tenant-ID": TENANT_ID, "X-Dev-User-ID": USER_ID }
-          : {};
+      const headers: Record<string, string> =
+        PRODUCTION_MODE && token
+          ? { Authorization: `Bearer ${token}` }
+          : !PRODUCTION_MODE
+            ? { "X-Tenant-ID": TENANT_ID, "X-Dev-User-ID": USER_ID }
+            : {};
       const response = await fetch(
         `${API_BASE}/api/v1/memory/training-export.jsonl`,
         { headers },
@@ -1231,6 +1388,21 @@ export default function HomePage() {
                     : "MEMORY"}
           </div>
           <div className="topbar-model">
+            <div
+              className={
+                "neural-pulse " +
+                (busy ? "is-streaming" : "") +
+                " pulse-phase-" +
+                (streamPulse % 3)
+              }
+              aria-label={busy ? "Neural Pulse active" : "Neural Pulse idle"}
+            >
+              <span />
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
             <span className="status-dot" /> SELF-HOSTED INFRASTRUCTURE
           </div>
         </header>
@@ -1266,7 +1438,81 @@ export default function HomePage() {
                     </div>
                     <div className="message-content">
                       <AssistantMessage content={message.content} />
+                      {message.images?.length ? (
+                        <div className="message-image-list">
+                          {message.images.map((image) => (
+                            <Image
+                              key={image.dataUrl}
+                              src={image.dataUrl}
+                              alt={image.name}
+                              width={132}
+                              height={92}
+                              unoptimized
+                            />
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
+                    {message.role === "assistant" &&
+                      message.content.trim() &&
+                      !busy && (
+                        <div className="message-followups">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickMode("war-room");
+                              setPrompt(
+                                "Deepen the previous answer in War Room. Challenge its assumptions, identify risks and produce a stronger execution plan.",
+                              );
+                              window.setTimeout(
+                                () =>
+                                  document
+                                    .querySelector<HTMLFormElement>(".composer")
+                                    ?.requestSubmit(),
+                                0,
+                              );
+                            }}
+                          >
+                            Deepen in War Room
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickMode("fast");
+                              setPrompt(
+                                "Turn the previous answer into a clear Mermaid flowchart. Return a mermaid code block with labeled nodes and connections.",
+                              );
+                              window.setTimeout(
+                                () =>
+                                  document
+                                    .querySelector<HTMLFormElement>(".composer")
+                                    ?.requestSubmit(),
+                                0,
+                              );
+                            }}
+                          >
+                            Generate Diagram
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickMode("fast");
+                              setPrompt(
+                                "Extract the key points from the previous answer. Return the essential decisions, facts and next actions as concise bullets.",
+                              );
+                              window.setTimeout(
+                                () =>
+                                  document
+                                    .querySelector<HTMLFormElement>(".composer")
+                                    ?.requestSubmit(),
+                                0,
+                              );
+                            }}
+                          >
+                            Extract Key Points
+                          </button>
+                        </div>
+                      )}
                     {message.role === "assistant" && (
                       <div className="message-feedback">
                         <button
@@ -1390,6 +1636,83 @@ export default function HomePage() {
                   )}
                 </div>
               )}
+              <div className="composer-attachments">
+                <label className="upload-image-button">
+                  + ADD IMAGE
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    multiple
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? []);
+                      const valid = files
+                        .filter(
+                          (file) =>
+                            ["image/png", "image/jpeg", "image/webp"].includes(
+                              file.type,
+                            ) && file.size <= 8 * 1024 * 1024,
+                        )
+                        .slice(0, 4);
+                      if (valid.length !== files.length)
+                        setError(
+                          "Images must be PNG, JPG or WEBP and no larger than 8 MB each (maximum 4).",
+                        );
+                      void Promise.all(
+                        valid.map(
+                          (file) =>
+                            new Promise<ImageAttachment>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () =>
+                                resolve({
+                                  name: file.name,
+                                  type: file.type,
+                                  dataUrl: String(reader.result),
+                                });
+                              reader.onerror = () =>
+                                reject(new Error("Unable to read image"));
+                              reader.readAsDataURL(file);
+                            }),
+                        ),
+                      )
+                        .then((items) =>
+                          setAttachments((current) =>
+                            [...current, ...items].slice(0, 4),
+                          ),
+                        )
+                        .catch(() =>
+                          setError(
+                            "Unable to read one of the selected images.",
+                          ),
+                        );
+                      event.target.value = "";
+                    }}
+                  />
+                </label>
+                {attachments.map((image) => (
+                  <div className="composer-attachment" key={image.dataUrl}>
+                    <Image
+                      src={image.dataUrl}
+                      alt={image.name}
+                      width={54}
+                      height={42}
+                      unoptimized
+                    />
+                    <button
+                      type="button"
+                      aria-label={"Remove " + image.name}
+                      onClick={() =>
+                        setAttachments((current) =>
+                          current.filter(
+                            (item) => item.dataUrl !== image.dataUrl,
+                          ),
+                        )
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
@@ -1482,7 +1805,9 @@ export default function HomePage() {
                 <button
                   className="send-button"
                   type="submit"
-                  disabled={busy || !prompt.trim()}
+                  disabled={
+                    busy || (!prompt.trim() && attachments.length === 0)
+                  }
                 >
                   {busy ? "WORKING..." : "SEND"}
                 </button>
@@ -1536,7 +1861,7 @@ export default function HomePage() {
                     CLOSE
                   </button>
                 </div>
-                <pre className="artifact-content">{artifact.content}</pre>
+                <ArtifactPreview content={artifact.content} />
                 <div className="artifact-actions">
                   <button
                     type="button"
@@ -1726,10 +2051,11 @@ export default function HomePage() {
               <p className="eyebrow">NEXUS API / ACCESS MANAGEMENT</p>
               <h1>Your API keys.</h1>
               <p>
-                BLACK NEXUS Sovereign API · Standard SDK Drop-in. Create and revoke
-                credentials for applications using BLACK NEXUS models and agents.
-                Model inference runs on our self-hosted infrastructure, with no
-                external AI provider dependency. A new key is displayed only once.
+                BLACK NEXUS Sovereign API · Standard SDK Drop-in. Create and
+                revoke credentials for applications using BLACK NEXUS models and
+                agents. Model inference runs on our self-hosted infrastructure,
+                with no external AI provider dependency. A new key is displayed
+                only once.
               </p>
             </div>
             <form className="key-create-form" onSubmit={createKey}>
