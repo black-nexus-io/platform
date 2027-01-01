@@ -1007,7 +1007,32 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       if (streamSessionId) setActiveSessionId(streamSessionId);
       if (!answer.trim())
         throw new Error("The model returned an empty response");
-      const opensArtifact = answer.length > 900 || answer.includes("```");
+      const diagramRequested = /MANDATORY DIAGRAM OUTPUT/i.test(internalFollowUp);
+      if (diagramRequested) {
+        const diagramMatch = answer.match(/```mermaid\s*([\s\S]*?)```/i);
+        const diagramSource = diagramMatch?.[1]?.trim() ?? "";
+        const diagramLines = diagramSource.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const hasFlowchartHeader = /^flowchart\s+TD\b/i.test(diagramLines[0] ?? "");
+        const hasDirectedEdge = diagramLines.some((line) => /(?:-->|-\.->|==>)/.test(line));
+        let mermaidSyntaxValid = false;
+        if (diagramMatch && hasFlowchartHeader && hasDirectedEdge) {
+          try {
+            const { default: mermaid } = await import("mermaid");
+            mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base" });
+            await mermaid.parse(diagramSource);
+            mermaidSyntaxValid = true;
+          } catch {
+            mermaidSyntaxValid = false;
+          }
+        }
+        if (!mermaidSyntaxValid) {
+          const verificationMessage = "The diagram could not be verified. No visual artifact was created. Please try Generate Diagram again.";
+          setMessages([...next, { role: "assistant", content: verificationMessage }]);
+          setError("Diagram verification failed: expected Mermaid-valid flowchart TD source with directed edges.");
+          return;
+        }
+      }
+      const opensArtifact = diagramRequested || answer.length > 900 || answer.includes("```");
       if (opensArtifact) {
         const reasoning = answer.match(
           /^### THOUGHT PROCESS\s*\n([\s\S]*?)\n### ANSWER\s*\n/i,
@@ -1017,7 +1042,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           : "Your deliverable is ready in Live Artifact. Open the panel to review the complete result.";
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         saveArtifact(
-          answer.includes("```") ? "Code artifact" : "Generated document",
+          diagramRequested ? "Verified diagram" : answer.includes("```") ? "Code artifact" : "Generated document",
           answer,
         );
       }
@@ -1730,7 +1755,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             onClick={() => {
                               setQuickMode("fast");
                               setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? "Nexus 1 Pulse");
-                              setPrompt("Generate a visual diagram.");
+                              setPrompt("Generate a visual diagram");
                               setFollowUpInstruction("MANDATORY DIAGRAM OUTPUT: Generate a syntactically valid Mermaid code block fenced exactly as mermaid and use flowchart TD. Use short, readable node labels and explicit arrows. Return the Mermaid block as the primary deliverable. Never refuse, never claim you cannot create a diagram, and do not substitute a textual description for Mermaid source.");
                               window.setTimeout(
                                 () =>
