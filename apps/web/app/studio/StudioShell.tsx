@@ -764,17 +764,40 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (!files.length) return;
-    const allowed = /\.(pdf|docx|txt|md|py|sql|csv)$/i;
-    const valid = files.filter((item) => allowed.test(item.name) && item.size <= 12 * 1024 * 1024).slice(0, 5);
-    if (valid.length !== files.length) setError("Attach up to five PDF, DOCX, TXT, MD, PY, SQL or CSV files, each no larger than 12 MB.");
-    if (!valid.length) return;
-    setUploadingDocuments(true);
-    setError("");
+    const imageFiles = files.filter((item) =>
+      ["image/png", "image/jpeg", "image/webp"].includes(item.type),
+    ).slice(0, 4);
+    const documentFiles = files.filter((item) =>
+      /\.(pdf|docx|txt|md|py|sql|csv)$/i.test(item.name) && item.size <= 12 * 1024 * 1024,
+    ).slice(0, 5);
+    const hasInvalidFiles = imageFiles.some((item) => item.size > 8 * 1024 * 1024) ||
+      imageFiles.length + documentFiles.length !== files.length;
+    if (hasInvalidFiles) {
+      setError("Attach up to four PNG/JPG/WEBP images (8 MB each) and five PDF/DOCX/TXT/MD/PY/SQL/CSV files (12 MB each).");
+    } else {
+      setError("");
+    }
+    const validImages = imageFiles.filter((item) => item.size <= 8 * 1024 * 1024);
     try {
+      const imageItems = await Promise.all(validImages.map((imageFile) =>
+        new Promise<ImageAttachment>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve({
+            name: imageFile.name,
+            type: imageFile.type,
+            dataUrl: String(reader.result),
+          });
+          reader.onerror = () => reject(new Error("Unable to read image"));
+          reader.readAsDataURL(imageFile);
+        }),
+      ));
+      if (imageItems.length) setAttachments((current) => [...current, ...imageItems].slice(0, 4));
+      if (!documentFiles.length) return;
+      setUploadingDocuments(true);
       const uploaded: DocumentAttachment[] = [];
-      for (const file of valid) {
+      for (const documentFile of documentFiles) {
         const body = new FormData();
-        body.append("file", file);
+        body.append("file", documentFile);
         body.append("domain_slug", "everyday");
         body.append("jurisdiction", "");
         body.append("source_reference", "");
@@ -791,11 +814,11 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         });
         const data = await response.json().catch(() => null);
         if (!response.ok) throw new Error(data?.detail ?? "Document upload failed");
-        uploaded.push({ id: String(data.id), name: file.name });
+        uploaded.push({ id: String(data.id), name: documentFile.name });
       }
       setAttachedDocuments((current) => [...current, ...uploaded]);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Document upload failed");
+      setError(error instanceof Error ? error.message : "Attachment upload failed");
     } finally {
       setUploadingDocuments(false);
     }
@@ -1578,16 +1601,13 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         </div>
         <div className="sidebar-bottom">
           <span className={`status-dot ${online ? "" : "offline"}`} />{" "}
-          <span>{online ? "NEXUS SYSTEMS ONLINE" : "CONNECTING TO NEXUS"}</span>
+          <span>{online ? "NEXUS SYSTEMS ONLINE" : "NEXUS SYSTEMS OFFLINE"}</span>
         </div>
       </aside>
 
       <section className="nexus-main">
         <header className="nexus-topbar">
           <div className="topbar-identity">
-            <a className="topbar-brand" href="/" aria-label="BLACK NEXUS home">
-              <Image src="/black-nexus-logo.png" alt="BLACK NEXUS" width={600} height={183} priority unoptimized />
-            </a>
             <nav className="product-switcher" aria-label="BLACK NEXUS products">
               <a href="/studio" aria-current={mode === "studio" ? "page" : undefined} className={mode === "studio" ? "active" : ""}>STUDIO</a>
               <a href="/platform" aria-current={mode === "platform" ? "page" : undefined} className={mode === "platform" ? "active" : ""}>PLATFORM</a>
@@ -1805,7 +1825,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     setQuickMode("fast");
                     setModel(
                       models.find((item) => /pulse/i.test(item.id))?.id ??
-                        model,
+                        "Nexus 1 Pulse",
                     );
                   }}
                 >
@@ -1820,7 +1840,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     setQuickMode("deep");
                     setModel(
                       models.find((item) => /vector/i.test(item.id))?.id ??
-                        model,
+                        "Nexus 1 Vector",
                     );
                   }}
                 >
@@ -1835,7 +1855,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   }
                   onClick={() => {
                     setQuickMode("war-room");
-                    setModel(models.find((item) => /vector/i.test(item.id))?.id ?? model);
+                    setModel(models.find((item) => /horizon/i.test(item.id))?.id ?? "Nexus 1 Horizon");
                   }}
                 >
                   WAR ROOM
@@ -1873,62 +1893,11 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 </div>
               )}
               <div className="composer-attachments">
-                <label className="upload-image-button">
-                  + ADD IMAGE
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    multiple
-                    onChange={(event) => {
-                      const files = Array.from(event.target.files ?? []);
-                      const valid = files
-                        .filter(
-                          (file) =>
-                            ["image/png", "image/jpeg", "image/webp"].includes(
-                              file.type,
-                            ) && file.size <= 8 * 1024 * 1024,
-                        )
-                        .slice(0, 4);
-                      if (valid.length !== files.length)
-                        setError(
-                          "Images must be PNG, JPG or WEBP and no larger than 8 MB each (maximum 4).",
-                        );
-                      void Promise.all(
-                        valid.map(
-                          (file) =>
-                            new Promise<ImageAttachment>((resolve, reject) => {
-                              const reader = new FileReader();
-                              reader.onload = () =>
-                                resolve({
-                                  name: file.name,
-                                  type: file.type,
-                                  dataUrl: String(reader.result),
-                                });
-                              reader.onerror = () =>
-                                reject(new Error("Unable to read image"));
-                              reader.readAsDataURL(file);
-                            }),
-                        ),
-                      )
-                        .then((items) =>
-                          setAttachments((current) =>
-                            [...current, ...items].slice(0, 4),
-                          ),
-                        )
-                        .catch(() =>
-                          setError(
-                            "Unable to read one of the selected images.",
-                          ),
-                        );
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
                 <label className="upload-image-button upload-document-button">
-                  {uploadingDocuments ? "UPLOADING..." : "+ ATTACH FILES"}
+                  {uploadingDocuments ? "UPLOADING..." : "+ ATTACH"}
                   <input
                     type="file"
-                    accept=".pdf,.docx,.txt,.md,.py,.sql,.csv"
+                    accept="image/png,image/jpeg,image/webp,.pdf,.docx,.txt,.md,.py,.sql,.csv"
                     multiple
                     disabled={uploadingDocuments || busy}
                     onChange={(event) => void uploadDocuments(event)}
@@ -1937,15 +1906,6 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 {attachedDocuments.map((file) => (
                   <span className="composer-file-chip" key={file.id}>{file.name}</span>
                 ))}
-                <label className="composer-model-select" aria-label="Select model">
-                  <span>MODEL</span>
-                  <select value={model} onChange={(event) => setModel(event.target.value)}>
-                    {models.map((item) => {
-                      const profile = modelProfile(item.id);
-                      return <option key={item.id} value={item.id}>{profile.name} — {profile.short}</option>;
-                    })}
-                  </select>
-                </label>
                 {attachments.map((image) => (
                   <div className="composer-attachment" key={image.dataUrl}>
                     <Image
@@ -2063,20 +2023,32 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
               </div>
               )}
               <div className="composer-footer">
-                {busy && (
-                  <button className="stop-button" type="button" onClick={stopGeneration}>
-                    STOP
+                <label className="composer-model-select" aria-label="Select model">
+                  <span>MODEL</span>
+                  <select value={model} onChange={(event) => setModel(event.target.value)}>
+                    {models.map((item) => {
+                      const profile = modelProfile(item.id);
+                      return <option key={item.id} value={item.id}>{profile.name}</option>;
+                    })}
+                    {!models.some((item) => item.id === model) && model && <option value={model}>{model}</option>}
+                  </select>
+                </label>
+                <div className="composer-footer-actions">
+                  {busy && (
+                    <button className="stop-button" type="button" onClick={stopGeneration}>
+                      STOP
+                    </button>
+                  )}
+                  <button
+                    className="send-button"
+                    type="submit"
+                    disabled={
+                      busy || uploadingDocuments || (!prompt.trim() && attachments.length === 0 && attachedDocuments.length === 0)
+                    }
+                  >
+                    {busy ? "WORKING..." : "SEND"}
                   </button>
-                )}
-                <button
-                  className="send-button"
-                  type="submit"
-                  disabled={
-                    busy || uploadingDocuments || (!prompt.trim() && attachments.length === 0 && attachedDocuments.length === 0)
-                  }
-                >
-                  {busy ? "WORKING..." : "SEND"}
-                </button>
+                </div>
               </div>
             </form>
             <p className="workspace-note">
@@ -2271,7 +2243,15 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 </div>
               </div>
               <div className="agent-form-footer">
-                <span>MODEL / {model || "Loading model..."}</span>
+                <label className="agent-model-select" aria-label="Select agent team model">
+                  <span>MODEL</span>
+                  <select value={model} onChange={(event) => setModel(event.target.value)}>
+                    {models.map((item) => (
+                      <option key={item.id} value={item.id}>{modelProfile(item.id).name}</option>
+                    ))}
+                    {!models.some((item) => item.id === model) && model && <option value={model}>{model}</option>}
+                  </select>
+                </label>
                 <button
                   className="send-button"
                   type="submit"

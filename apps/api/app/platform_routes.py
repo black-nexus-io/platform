@@ -110,59 +110,102 @@ def _model_config() -> tuple[str, str, str]:
     return base_url, model, provider
 
 
-async def _ollama_chat(
-    messages: list[dict[str, str]], model: str, temperature: float, max_tokens: int
+async def _ollama_chat_once(
+    messages: list[dict[str, Any]],
+    model: str,
+    temperature: float,
+    max_tokens: int,
+    timeout_seconds: float,
 ) -> tuple[str, int, int]:
     base_url, _, provider = _model_config()
     runtime_model = model if provider == "openai-compatible" else _resolve_model(model)
-    try:
-        async with httpx.AsyncClient(timeout=float(os.getenv("MODEL_GATEWAY_TIMEOUT", "180")), headers=_model_headers(provider)) as client:
-            if provider == "openai-compatible":
-                response = await client.post(
-                    f"{base_url}/v1/chat/completions",
-                    json={
-                        "model": runtime_model,
-                        "messages": messages,
+    async with httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout_seconds, connect=10),
+        headers=_model_headers(provider),
+    ) as client:
+        if provider == "openai-compatible":
+            response = await client.post(
+                f"{base_url}/v1/chat/completions",
+                json={
+                    "model": runtime_model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "max_tokens": max_tokens,
+                    "stream": False,
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = data.get("choices", [{}])[0].get("message", {}).get("content")
+            usage = data.get("usage", {})
+            prompt_tokens = int(usage.get("prompt_tokens", 0))
+            completion_tokens = int(usage.get("completion_tokens", 0))
+        else:
+            response = await client.post(
+                f"{base_url}/api/chat",
+                json={
+                    "model": runtime_model,
+                    "messages": messages,
+                    "stream": False,
+                    "keep_alive": "5m",
+                    "options": {
                         "temperature": temperature,
-                        "max_tokens": max_tokens,
-                        "stream": False,
+                        "num_predict": max_tokens,
+                        "num_ctx": {
+                            "Nexus 1 Pulse": 2048,
+                            "Nexus 1 Vector": 4096,
+                            "Nexus 1 Horizon": 2048,
+                        }.get(model, 2048 if model == "qwen2.5:3b" else 4096),
                     },
-                )
-                response.raise_for_status()
-                data = response.json()
-                content = data.get("choices", [{}])[0].get("message", {}).get("content")
-                usage = data.get("usage", {})
-                prompt_tokens = int(usage.get("prompt_tokens", 0))
-                completion_tokens = int(usage.get("completion_tokens", 0))
-            else:
-                response = await client.post(
-                    f"{base_url}/api/chat",
-                    json={
-                        "model": runtime_model,
-                        "messages": messages,
-                        "stream": False,
-                        "keep_alive": "5m",
-                        "options": {
-                            "temperature": temperature,
-                            "num_predict": max_tokens,
-                            "num_ctx": {
-                                "Nexus 1 Pulse": 2048,
-                                "Nexus 1 Vector": 4096,
-                                "Nexus 1 Horizon": 2048,
-                            }.get(model, 4096),
-                        },
-                    },
-                )
-                response.raise_for_status()
-                data = response.json()
-                content = data.get("message", {}).get("content")
-                prompt_tokens = int(data.get("prompt_eval_count", 0))
-                completion_tokens = int(data.get("eval_count", 0))
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail="NEXUS model runtime is unavailable") from exc
-    if not isinstance(content, str):
-        raise HTTPException(status_code=502, detail="Model returned an invalid response")
+                },
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = data.get("message", {}).get("content")
+            prompt_tokens = int(data.get("prompt_eval_count", 0))
+            completion_tokens = int(data.get("eval_count", 0))
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("Model returned an empty response")
     return content, prompt_tokens, completion_tokens
+
+
+async def _ollama_chat(
+    messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int
+) -> tuple[str, int, int]:
+    """Use the requested model first, then retry the active Qwen 2.5 3B fallback."""
+    primary_error: Exception | None = None
+    _, _, provider = _model_config()
+    primary_timeout = float(
+        os.getenv(
+            "MODEL_GATEWAY_REQUEST_TIMEOUT" if provider == "openai-compatible" else "MODEL_GATEWAY_PRIMARY_TIMEOUT",
+            "240" if provider == "openai-compatible" else "45",
+        )
+    )
+    try:
+        return await _ollama_chat_once(
+            messages, model, temperature, max_tokens, primary_timeout
+        )
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        primary_error = exc
+    fallback_model = "Nexus 1 Pulse" if provider == "openai-compatible" else "qwen2.5:3b"
+    print(f"[nexus-api] primary model {model!r} failed or returned empty; retrying {fallback_model}: {primary_error}")
+    try:
+        fallback_timeout = float(
+            os.getenv(
+                "MODEL_GATEWAY_REQUEST_TIMEOUT" if provider == "openai-compatible" else "MODEL_GATEWAY_FALLBACK_TIMEOUT",
+                "240" if provider == "openai-compatible" else "180",
+            )
+        )
+        return await _ollama_chat_once(
+            messages, fallback_model, temperature, max_tokens, fallback_timeout
+        )
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        print(f"[nexus-api] Qwen fallback failed: {exc}")
+        return (
+            "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed.",
+            0,
+            0,
+        )
 
 
 async def _ensure_runtime_model(model: str) -> None:
@@ -183,9 +226,15 @@ async def _ensure_runtime_model(model: str) -> None:
             item.get("name") for item in payload.get("models", []) if isinstance(item, dict)
         }
         exists = _resolve_model(model) in available
-    if not exists:
+    fallback_exists = (
+        "Nexus 1 Pulse" in available
+        if provider == "openai-compatible"
+        else "qwen2.5:3b" in available
+    )
+    if not exists and not fallback_exists:
         raise HTTPException(
-            status_code=503, detail="Selected NEXUS model is not installed or available"
+            status_code=503,
+            detail="Selected model and the Qwen 2.5 3B fallback are unavailable",
         )
 
 
@@ -197,8 +246,7 @@ async def _stream_chat_response(
     messages: list[dict[str, str]],
     zero_trace: bool,
 ) -> StreamingResponse:
-    """Forward gateway/Ollama SSE while persisting the completed chat turn."""
-    base_url, _, provider = _model_config()
+    """Emit buffered SSE chunks after primary/fallback completion and persist the turn."""
     session_id: uuid.UUID | None = None
     user_text = next((_message_text(item["content"]) for item in reversed(messages) if item["role"] == "user"), "")
     if not zero_trace:
@@ -246,7 +294,6 @@ async def _stream_chat_response(
 
     async def events() -> Any:
         started = time.perf_counter()
-        content_parts: list[str] = []
         prompt_tokens = 0
         completion_tokens = 0
         yield (
@@ -255,102 +302,39 @@ async def _stream_chat_response(
             + "\n\n"
         )
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10), headers=_model_headers(provider)) as client:
-                if provider == "openai-compatible":
-                    request_body = {
-                        "model": model,
-                        "messages": messages,
-                        "temperature": payload.temperature,
-                        "max_tokens": payload.max_tokens,
-                        "stream": True,
-                    }
-                    async with client.stream(
-                        "POST", f"{base_url}/v1/chat/completions", json=request_body
-                    ) as response:
-                        response.raise_for_status()
-                        async for line in response.aiter_lines():
-                            if not line.startswith("data:"):
-                                continue
-                            raw = line[5:].strip()
-                            if raw == "[DONE]":
-                                yield "data: [DONE]\n\n"
-                                break
-                            try:
-                                chunk = json.loads(raw)
-                            except json.JSONDecodeError:
-                                continue
-                            if isinstance(chunk.get("usage"), dict):
-                                prompt_tokens = int(chunk["usage"].get("prompt_tokens", 0))
-                                completion_tokens = int(chunk["usage"].get("completion_tokens", 0))
-                            choices = chunk.get("choices", [])
-                            if choices:
-                                delta = choices[0].get("delta", {})
-                                piece = delta.get("content")
-                                if isinstance(piece, str):
-                                    content_parts.append(piece)
-                            yield line + "\n\n"
-                else:
-                    runtime_model = _resolve_model(model)
-                    body = {
-                        "model": runtime_model,
-                        "messages": messages,
-                        "stream": True,
-                        "keep_alive": "5m",
-                        "options": {
-                            "temperature": payload.temperature,
-                            "num_predict": payload.max_tokens,
-                            "num_ctx": {
-                                "Nexus 1 Pulse": 2048,
-                                "Nexus 1 Vector": 4096,
-                                "Nexus 1 Horizon": 2048,
-                            }.get(model, 4096),
-                        },
-                    }
-                    async with client.stream("POST", f"{base_url}/api/chat", json=body) as response:
-                        response.raise_for_status()
-                        async for line in response.aiter_lines():
-                            if not line.strip():
-                                continue
-                            item = json.loads(line)
-                            piece = item.get("message", {}).get("content", "")
-                            if piece:
-                                content_parts.append(piece)
-                                chunk = {
-                                    "id": "chatcmpl-" + uuid.uuid4().hex,
-                                    "object": "chat.completion.chunk",
-                                    "created": int(time.time()),
-                                    "model": model,
-                                    "choices": [
-                                        {
-                                            "index": 0,
-                                            "delta": {"content": piece},
-                                            "finish_reason": None,
-                                        }
-                                    ],
-                                }
-                                yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
-                            prompt_tokens = int(item.get("prompt_eval_count", prompt_tokens))
-                            completion_tokens = int(item.get("eval_count", completion_tokens))
-                            if item.get("done"):
-                                break
-                    yield (
-                        "data: "
-                        + json.dumps(
-                            {
-                                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                                "usage": {
-                                    "prompt_tokens": prompt_tokens,
-                                    "completion_tokens": completion_tokens,
-                                    "total_tokens": prompt_tokens + completion_tokens,
-                                },
-                            }
-                        )
-                        + "\n\n"
-                    )
-                    yield "data: [DONE]\n\n"
-            answer = "".join(content_parts)
+            answer, prompt_tokens, completion_tokens = await _ollama_chat(
+                messages, model, payload.temperature, payload.max_tokens
+            )
+            if not answer.strip():
+                raise HTTPException(status_code=502, detail="NEXUS fallback returned an empty response")
+            for offset in range(0, len(answer), 72):
+                chunk = {
+                    "id": "chatcmpl-" + uuid.uuid4().hex,
+                    "object": "chat.completion.chunk",
+                    "created": int(time.time()),
+                    "model": model,
+                    "choices": [{
+                        "index": 0,
+                        "delta": {"content": answer[offset:offset + 72]},
+                        "finish_reason": None,
+                    }],
+                }
+                yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
+            yield (
+                "data: "
+                + json.dumps({
+                    "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                    "usage": {
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": prompt_tokens + completion_tokens,
+                    },
+                })
+                + "\n\n"
+            )
+            yield "data: [DONE]\n\n"
             elapsed = int((time.perf_counter() - started) * 1000)
-            if answer and session_id is not None:
+            if session_id is not None:
                 db.execute(
                     text("""INSERT INTO chat_messages(id,session_id,tenant_id,user_id,role,content,model)
                     VALUES (:id,:session,:tenant,:user,'assistant',:content,:model)"""),
@@ -367,20 +351,13 @@ async def _stream_chat_response(
                 charge_zero_trace_usage(db, access, model, prompt_tokens, completion_tokens)
             elif prompt_tokens or completion_tokens:
                 _record_usage(
-                    db,
-                    access,
-                    "/v1/chat/completions",
-                    model,
-                    prompt_tokens,
-                    completion_tokens,
-                    elapsed,
+                    db, access, "/v1/chat/completions", model,
+                    prompt_tokens, completion_tokens, elapsed,
                 )
             db.commit()
         except Exception as exc:
             db.rollback()
-            detail = (
-                exc.detail if isinstance(exc, HTTPException) else "NEXUS streaming request failed"
-            )
+            detail = exc.detail if isinstance(exc, HTTPException) else "NEXUS streaming request failed"
             yield "event: error\ndata: " + json.dumps({"detail": detail}) + "\n\n"
 
     return StreamingResponse(

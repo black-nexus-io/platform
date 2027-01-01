@@ -195,6 +195,7 @@ async def _complete_with_tools(
     model: str,
     temperature: float,
     max_tokens: int,
+    timeout_seconds: float | None = None,
 ) -> tuple[str, dict[str, int], list[str]]:
     base, _ = _config()
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -209,7 +210,8 @@ async def _complete_with_tools(
     if calculator_expression:
         tool_events.append("SAFE CALCULATOR")
     try:
-        async with httpx.AsyncClient(timeout=float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180')), headers=_upstream_headers()) as client:
+        request_timeout = timeout_seconds or float(os.getenv("MODEL_GATEWAY_TIMEOUT", "180"))
+        async with httpx.AsyncClient(timeout=request_timeout, headers=_upstream_headers()) as client:
             for _ in range(5):
                 response = await client.post(
                     f"{base}/api/chat",
@@ -234,6 +236,8 @@ async def _complete_with_tools(
                         raise HTTPException(
                             status_code=502, detail="Model returned an invalid response"
                         )
+                    if not content.strip():
+                        raise HTTPException(status_code=502, detail="Model returned an empty response")
                     return content, usage, tool_events
                 working.append(
                     {
@@ -262,6 +266,41 @@ async def _complete_with_tools(
             status_code=503, detail="Self-hosted model runtime unavailable"
         ) from exc
     raise HTTPException(status_code=502, detail="Model exceeded the maximum tool-call rounds")
+
+
+async def _complete_with_fallback(
+    messages: list[dict[str, Any]],
+    local_model: str,
+    model: str,
+    temperature: float,
+    max_tokens: int,
+) -> tuple[str, dict[str, int], list[str]]:
+    """Retry empty, failed or cold-start primary generations on the local Qwen fallback."""
+    primary_error: Exception | None = None
+    try:
+        result = await _complete_with_tools(
+            messages, local_model, model, temperature, max_tokens,
+            timeout_seconds=float(os.getenv("MODEL_GATEWAY_PRIMARY_TIMEOUT", "45")),
+        )
+        if result[0].strip():
+            return result
+    except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        primary_error = exc
+    print(f"[model-gateway] primary model {model!r} failed or returned empty; retrying qwen2.5:3b: {primary_error}")
+    try:
+        fallback = await _complete_with_tools(
+            messages, "qwen2.5:3b", "Nexus 1 Pulse", temperature, max_tokens,
+            timeout_seconds=float(os.getenv("MODEL_GATEWAY_FALLBACK_TIMEOUT", "180")),
+        )
+        if fallback[0].strip():
+            return fallback
+    except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        print(f"[model-gateway] qwen2.5:3b fallback failed: {exc}")
+    return (
+        "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed.",
+        {"prompt_tokens": 0, "completion_tokens": 0},
+        [],
+    )
 
 
 async def _stream_once(
@@ -341,81 +380,30 @@ def _chunk(
 async def _stream_response(
     payload: ChatRequest, model: str, local_model: str
 ) -> AsyncIterator[str]:
+    """Emit SSE chunks only after a complete primary or fallback answer exists."""
     identifier = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
     messages = [item.model_dump() for item in payload.messages]
     if not any(item["role"] == "system" for item in messages):
-        messages.insert(
-            0,
-            {
-                "role": "system",
-                "content": "You are a helpful BLACK NEXUS assistant. Use available Nexus Tools when they materially improve accuracy. Cite source URLs when using web search or URL fetch. For Vector and Horizon, provide a brief high-level rationale summary and verification checks only; never reveal hidden chain-of-thought.",
-            },
-        )
-    messages[0]["content"] += (
-        "\nUse Nexus Tools whenever public web research, URL content, exact arithmetic or dataset statistics materially improve the answer. Cite source URLs. For Vector and Horizon, provide a concise high-level rationale summary and verification checks only; never reveal hidden chain-of-thought."
+        messages.insert(0, {
+            "role": "system",
+            "content": "You are a helpful BLACK NEXUS assistant. Use available Nexus Tools when they materially improve accuracy. Cite source URLs. Never reveal hidden chain-of-thought.",
+        })
+    content, usage, tool_events = await _complete_with_fallback(
+        messages, local_model, model, payload.temperature, payload.max_tokens
     )
-    _apply_language_policy(messages)
-    calculator_expression = await _inject_calculator_result(messages)
-    stats: dict[str, Any] = {}
     yield _chunk(identifier, created, model, {"role": "assistant"})
-    if calculator_expression:
-        yield _chunk(identifier, created, model, {"content": "\n[TOOL: SAFE CALCULATOR]\n"})
-    async for piece in _stream_once(
-        messages, local_model, model, payload.temperature, payload.max_tokens, stats
-    ):
-        yield _chunk(identifier, created, model, {"content": piece})
-    calls = stats.get("tool_calls", [])
-    total_prompt = int(stats.get("prompt_tokens", 0))
-    total_completion = int(stats.get("completion_tokens", 0))
-    rounds = 0
-    while calls and rounds < 4:
-        rounds += 1
-        messages.append({"role": "assistant", "content": "", "tool_calls": calls})
-        for call in calls:
-            fn = call["function"]
-            name = str(fn.get("name", ""))
-            arguments = fn.get("arguments", {})
-            if not isinstance(arguments, dict):
-                arguments = {}
-            label = TOOL_LABELS.get(name, "TOOL")
-            yield _chunk(identifier, created, model, {"content": f"\n[TOOL: {label}]\n"})
-            result = await execute_tool(name, arguments)
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_name": name,
-                    "content": json.dumps(result, ensure_ascii=False)[:14000],
-                }
-            )
-        stats = {}
-        async for piece in _stream_once(
-            messages, local_model, model, payload.temperature, payload.max_tokens, stats
-        ):
-            yield _chunk(identifier, created, model, {"content": piece})
-        total_prompt += int(stats.get("prompt_tokens", 0))
-        total_completion += int(stats.get("completion_tokens", 0))
-        calls = stats.get("tool_calls", [])
-    if calls:
-        yield _chunk(
-            identifier,
-            created,
-            model,
-            {"content": "\nTool execution stopped after the safety limit."},
-        )
+    for label in tool_events:
+        yield _chunk(identifier, created, model, {"content": f"\n[TOOL: {label}]\n"})
+    for offset in range(0, len(content), 72):
+        yield _chunk(identifier, created, model, {"content": content[offset:offset + 72]})
     yield _chunk(
-        identifier,
-        created,
-        model,
-        {},
-        "stop",
-        {
-            "usage": {
-                "prompt_tokens": total_prompt,
-                "completion_tokens": total_completion,
-                "total_tokens": total_prompt + total_completion,
-            }
-        },
+        identifier, created, model, {}, "stop",
+        {"usage": {
+            "prompt_tokens": usage["prompt_tokens"],
+            "completion_tokens": usage["completion_tokens"],
+            "total_tokens": usage["prompt_tokens"] + usage["completion_tokens"],
+        }},
     )
     yield "data: [DONE]\n\n"
 
@@ -493,7 +481,7 @@ async def chat(payload: ChatRequest) -> Any:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    content, usage, tool_events = await _complete_with_tools(
+    content, usage, tool_events = await _complete_with_fallback(
         [item.model_dump() for item in payload.messages],
         local_model,
         model,
