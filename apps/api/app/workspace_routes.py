@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -93,6 +94,38 @@ def _update_run(
 
 
 
+
+def _detect_language(text_value: str) -> str:
+    """Return a stable language label for the War Room language lock."""
+    sample = (text_value or "").strip()
+    if re.search(r"[\u4e00-\u9fff]", sample):
+        return "Chinese"
+    if re.search(r"[\u0400-\u04ff]", sample):
+        if re.search(r"[ђјљњћџЂЈЉЊЋЏ]", sample):
+            return "Serbian (Cyrillic)"
+        return "Russian"
+    lowered = sample.lower()
+    serbian_markers = (
+        "šta", "sta", "što", "sto", "kako", "zašto", "zasto", "može", "moze",
+        "molim", "uradi", "napravi", "objasni", "izračunaj", "izracunaj",
+        "koliko", "treba", "želim", "zelim", "koji", "koja", "koje", "sredi",
+        "dodaj", "ukloni", "pomozi", "crnogorski", "mozes", "možeš",
+    )
+    if any(re.search(rf"\b{re.escape(word)}\b", lowered) for word in serbian_markers):
+        return "Serbian (Latin)"
+    return "English"
+
+
+def _language_lock(language: str) -> str:
+    return (
+        f"\n\nSTRICT LANGUAGE LOCK: detected_language={language}. "
+        f"All reasoning summaries, notes, phase outputs, critique, revisions and final answer MUST be written entirely in {language}. "
+        f"Do not use any language other than {language}, unless the user explicitly requests translation or quotes source text. "
+        "Keep code, URLs, product names and established technical identifiers unchanged. "
+        "Preserve the machine-readable Critic verdict markers VERDICT: PASS and VERDICT: REVISE exactly when required by the orchestration protocol. "
+        "If agent context is in another language, understand it but produce your output only in the locked language."
+    )
+
 def _clean_run_task(task: str) -> str:
     """Hide legacy internal review directives from user-facing run history."""
     cleaned = re.sub(
@@ -117,6 +150,40 @@ def _ensure_final_answer(output: str, draft: str) -> str:
     if draft.strip():
         return text_output + "\n\n### ANSWER\n\n" + draft.strip()
     return text_output
+
+def _is_simple_math_task(task: str) -> bool:
+    """Identify expression-only arithmetic requests suitable for the Fast route."""
+    text_value = task.strip()
+    if len(text_value) > 180:
+        return False
+    number = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?|\.\d+)"
+    expression = rf"[+-]?{number}(?:\s*(?:\*\*|[+\-*/^])\s*[+-]?{number})+"
+    allowed = rf"\s*(?:(?:izracunaj|izračunaj|koliko\s+je|calculate|compute|what\s+is)\s*)?{expression}\s*[?!.]?\s*"
+    return re.fullmatch(allowed, text_value, re.IGNORECASE) is not None
+
+
+async def _fast_math_completion(task: str) -> tuple[str, int, int]:
+    """Run simple arithmetic through Pulse, allowing the gateway calculator to verify it."""
+    request = task.strip()
+    if not re.search(r"\b(izracunaj|izračunaj|calculate|compute|koliko\s+je|what\s+is)\b", request, re.I):
+        request = f"Calculate: {request}"
+    return await _ollama_chat(
+        [
+            {
+                "role": "system",
+                "content": (
+                    "You are Nexus 1 Pulse on the Fast route. Solve this simple arithmetic request. "
+                    "Use the exact verified calculator result when supplied. Reply in the language of "
+                    "the original request; if it contains only an expression, give a concise numeric result. "
+                    "Do not add a Thought Process section or unrelated explanation."
+                ),
+            },
+            {"role": "user", "content": request},
+        ],
+        "Nexus 1 Pulse",
+        0.1,
+        256,
+    )
 
 
 def _save_war_room_dpo(
@@ -163,11 +230,12 @@ async def run_war_room(
 ) -> dict[str, Any]:
     _, default_model, _ = _model_config()
     model = payload.model or default_model
+    detected_language = _detect_language(payload.task)
     ensure_positive_balance(db, access)
     run_id = uuid.uuid4()
     phases: list[dict[str, Any]] = [
         {"phase": name, "status": "pending", "output": ""}
-        for name in ("Plan", "Draft", "Critique", "Final Synthesis")
+        for name in ("Architect", "Writer", "Critic", "Coordinator")
     ]
     db.execute(
         text("""INSERT INTO nexus_agent_runs
@@ -196,7 +264,7 @@ async def run_war_room(
         system_prompt = system + (
             "\n\nADDITIONAL REVIEW INSTRUCTIONS (internal):\n" + review_instructions
             if review_instructions else ""
-        )
+        ) + _language_lock(detected_language)
         result, in_tokens, out_tokens = await _ollama_chat(
             [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
             model,
@@ -214,6 +282,35 @@ async def run_war_room(
 
     require_writer(access)
     try:
+        if _is_simple_math_task(payload.task):
+            for index in range(3):
+                phases[index]["status"] = "skipped"
+                phases[index]["output"] = "Preskočeno — zadatak je prosleđen Fast ruti."
+            phases[3]["status"] = "running"
+            _update_run(db, run_id, phases, "running", revision_count=0)
+            final, input_total, output_total = await _fast_math_completion(payload.task)
+            phases[3]["status"] = "completed"
+            phases[3]["output"] = final
+            elapsed = int((time.perf_counter() - started) * 1000)
+            record_metered_usage(
+                db, access, "/v1/agents/war-room", "Nexus 1 Pulse",
+                input_total, output_total, elapsed
+            )
+            _update_run(db, run_id, phases, "completed", final, 0)
+            return {
+                "id": str(run_id),
+                "status": "completed",
+                "model": "Nexus 1 Pulse",
+                "phases": phases,
+                "final": final,
+                "revision_count": 0,
+                "route": "fast_math",
+                "usage": {
+                    "input_tokens": input_total,
+                    "output_tokens": output_total,
+                    "duration_ms": elapsed,
+                },
+            }
         memory_rows = (
             db.execute(
                 text("""SELECT content,category FROM nexus_memory_items
@@ -271,7 +368,7 @@ async def run_war_room(
         final = await stage(
             3,
             "Final Synthesis",
-            "You are the BLACK NEXUS Final Synthesis agent. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by a brief high-level rationale of at most two bullets (no private chain-of-thought), then exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
+            "You are the BLACK NEXUS Coordinator. Synthesize and improve the supplied Architect Plan, Writer Draft and Critic findings. The strict detected_language lock in the system prompt is authoritative; never switch languages because source material or agent notes use another language. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by at most two short bullets describing only the approach and verification criteria. Do not reveal hidden chain-of-thought. The bullets must not restate, summarize or paraphrase any conclusion, recommendation, fact or sentence that appears in ANSWER. Then write exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
             f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nLATEST DRAFT (preserve the actual resources, URLs and steps):\n{draft}\n\nCRITIQUE (apply corrections without losing valid findings):\n{critique}",
             max_tokens=1800,
             fallback_answer=draft,
@@ -610,12 +707,13 @@ async def stream_war_room(
 
     _, default_model, _ = _model_config()
     model = payload.model or default_model
+    detected_language = _detect_language(payload.task)
     ensure_positive_balance(db, access)
     require_writer(access)
     run_id = uuid.uuid4()
     phases: list[dict[str, Any]] = [
         {"phase": name, "status": "pending", "output": ""}
-        for name in ("Plan", "Draft", "Critique", "Final Synthesis")
+        for name in ("Architect", "Writer", "Critic", "Coordinator")
     ]
     db.execute(
         text("""INSERT INTO nexus_agent_runs
@@ -632,6 +730,8 @@ async def stream_war_room(
     )
     db.commit()
 
+    detected_language = _detect_language(payload.task)
+
     async def events() -> AsyncIterator[str]:
         started = time.perf_counter()
         input_total = 0
@@ -645,27 +745,30 @@ async def stream_war_room(
             nonlocal input_total, output_total
             phases[index]["status"] = "running"
             _update_run(db, run_id, phases, "running", revision_count=revision_count)
-            yield_event = emit(
-                "phase",
-                {
-                    "run_id": str(run_id),
-                    "phase": phases[index]["phase"],
-                    "status": "running",
-                    "revision_count": revision_count,
-                },
-            )
-            yield yield_event
+            yield emit("phase", {
+                "run_id": str(run_id),
+                "phase": phases[index]["phase"],
+                "status": "running",
+                "revision_count": revision_count,
+                "detected_language": detected_language,
+            })
             review_instructions = (payload.instructions or "").strip()
             system_prompt = system + (
                 "\n\nADDITIONAL REVIEW INSTRUCTIONS (internal):\n" + review_instructions
                 if review_instructions else ""
-            )
-            result, in_tokens, out_tokens = await _ollama_chat(
+            ) + _language_lock(detected_language)
+            generation = asyncio.create_task(_ollama_chat(
                 [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
                 model,
                 0.25,
                 max_tokens,
-            )
+            ))
+            while not generation.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(generation), timeout=12)
+                except asyncio.TimeoutError:
+                    yield ": keep-alive\n\n"
+            result, in_tokens, out_tokens = await generation
             if index == 3:
                 result = _ensure_final_answer(result, fallback_answer)
             input_total += in_tokens
@@ -685,6 +788,62 @@ async def stream_war_room(
             )
 
         try:
+            yield emit("meta", {
+                "run_id": str(run_id),
+                "detected_language": detected_language,
+                "phase_order": ["Architect", "Writer", "Critic", "Coordinator"],
+            })
+            if _is_simple_math_task(payload.task):
+                for index in range(3):
+                    phases[index]["status"] = "skipped"
+                    phases[index]["output"] = "Preskočeno — zadatak je prosleđen Fast ruti."
+                    yield emit("phase", {
+                        "run_id": str(run_id),
+                        "phase": phases[index]["phase"],
+                        "status": "skipped",
+                        "output": phases[index]["output"],
+                        "revision_count": 0,
+                    })
+                phases[3]["status"] = "running"
+                _update_run(db, run_id, phases, "running", revision_count=0)
+                yield emit("phase", {
+                    "run_id": str(run_id),
+                    "phase": phases[3]["phase"],
+                    "status": "running",
+                    "revision_count": 0,
+                    "route": "fast_math",
+                })
+                final, input_total, output_total = await _fast_math_completion(payload.task)
+                phases[3]["status"] = "completed"
+                phases[3]["output"] = final
+                elapsed = int((time.perf_counter() - started) * 1000)
+                record_metered_usage(
+                    db, access, "/v1/agents/war-room", "Nexus 1 Pulse",
+                    input_total, output_total, elapsed
+                )
+                _update_run(db, run_id, phases, "completed", final, 0)
+                yield emit("phase", {
+                    "run_id": str(run_id),
+                    "phase": phases[3]["phase"],
+                    "status": "completed",
+                    "output": final,
+                    "revision_count": 0,
+                    "route": "fast_math",
+                })
+                yield emit("complete", {
+                    "id": str(run_id),
+                    "status": "completed",
+                    "final": final,
+                    "phases": phases,
+                    "revision_count": 0,
+                    "route": "fast_math",
+                    "usage": {
+                        "input_tokens": input_total,
+                        "output_tokens": output_total,
+                        "duration_ms": elapsed,
+                    },
+                })
+                return
             memory_rows = (
                 db.execute(
                     text("""SELECT content,category FROM nexus_memory_items
@@ -759,7 +918,7 @@ async def stream_war_room(
             final = ""
             async for item in stage(
                 3,
-                "You are the BLACK NEXUS Final Synthesis agent. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by a brief high-level rationale of at most two bullets (no private chain-of-thought), then exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
+                "You are the BLACK NEXUS Coordinator. Synthesize and improve the supplied Architect Plan, Writer Draft and Critic findings. The strict detected_language lock in the system prompt is authoritative; never switch languages because source material or agent notes use another language. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by at most two short bullets describing only the approach and verification criteria. Do not reveal hidden chain-of-thought. The bullets must not restate, summarize or paraphrase any conclusion, recommendation, fact or sentence that appears in ANSWER. Then write exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
                 f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nLATEST DRAFT (preserve the actual resources, URLs and steps):\n{draft}\n\nCRITIQUE (apply corrections without losing valid findings):\n{critique}",
                 max_tokens=1800,
                 fallback_answer=draft,

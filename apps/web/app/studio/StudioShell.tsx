@@ -747,7 +747,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           const data = JSON.parse(dataLine.slice(6));
           if (eventName === "phase") {
             if (data.run_id) sessionId = String(data.run_id);
-            if (/final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
+            if (/coordinator|final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
               finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
             }
             setAgentResults((current) => {
@@ -772,7 +772,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           } else if (eventName === "revision") {
             setAgentResults((current) =>
               current.map((item) =>
-                item.agent.startsWith("Critique")
+                item.agent.startsWith("Critic")
                   ? {
                       ...item,
                       agent: "Critique",
@@ -802,7 +802,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 finalResult = data;
                 if (data.id) sessionId = String(data.id);
               }
-              if (eventName === "phase" && /final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
+              if (eventName === "phase" && /coordinator|final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
                 finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
               }
             }
@@ -948,15 +948,8 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         const result = await runWarRoomStream(text, controller.signal, internalFollowUp);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
-        const reasoning = answer.match(
-          /^### THOUGHT PROCESS\s*\n([\s\S]*?)\n### ANSWER\s*\n/i,
-        );
         const visibleAnswer =
-          answer.length > 900 || answer.includes("```")
-            ? reasoning
-              ? `### THOUGHT PROCESS\n${reasoning[1]}\n### ANSWER\nThe complete War Room deliverable is ready in Live Artifact.`
-              : "Your War Room deliverable is ready in Live Artifact. Open the panel to review the full result and versions."
-            : answer;
+          "War Room completed. The full deliverable and agent outputs are available in Live Artifact.";
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         setAgentResults(
           (result.phases ?? []).map(
@@ -973,9 +966,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           setMemoryNotice(
             "Self-correction DPO pair saved to Training Data Vault",
           );
-        if (answer.length > 900 || answer.includes("```")) {
-          saveArtifact("War Room deliverable", answer);
-        }
+        saveArtifact("War Room deliverable", answer);
         return;
       }
       const selectedModel = selectedImages.length
@@ -1120,12 +1111,8 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       }
       const opensArtifact = diagramRequested || answer.length > 900 || answer.includes("```");
       if (opensArtifact) {
-        const reasoning = answer.match(
-          /^### THOUGHT PROCESS\s*\n([\s\S]*?)\n### ANSWER\s*\n/i,
-        );
-        const visibleAnswer = reasoning
-          ? `### THOUGHT PROCESS\n${reasoning[1]}\n### ANSWER\nThe complete deliverable is ready in Live Artifact.`
-          : "Your deliverable is ready in Live Artifact. Open the panel to review the complete result.";
+        const visibleAnswer =
+          "Your deliverable is ready in Live Artifact. The full content is shown in the side panel.";
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         saveArtifact(
           diagramRequested ? "Verified diagram" : answer.includes("```") ? "Code artifact" : "Generated document",
@@ -2401,8 +2388,8 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 </div>
                 {agentResults.map((result) => {
                   const phaseName = result.agent;
-                  const isCritique = /^critique$/i.test(phaseName);
-                  const isFinal = /final synthesis/i.test(phaseName);
+                  const isCritique = /^critic$/i.test(phaseName);
+                  const isFinal = /coordinator|final synthesis/i.test(phaseName);
                   return (
                     <article className="agent-result" key={result.agent}>
                       <div className="agent-result-title">

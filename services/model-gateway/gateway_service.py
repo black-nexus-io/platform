@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -148,18 +149,22 @@ def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
 
 
 def _requested_arithmetic_expression(messages: list[dict[str, Any]]) -> str | None:
-    """Extract a simple explicit arithmetic request for deterministic calculator execution."""
+    """Detect explicit arithmetic, including expression-only prompts, for deterministic calculation."""
     user_text = "\n".join(
         _message_text(item.get("content", ""))
         for item in messages
         if item.get("role") == "user"
-    )
-    if not re.search(r"\b(izracunaj|izračunaj|calculate|compute|koliko\s+je|what\s+is)\b", user_text, re.I):
-        return None
+    ).strip()
     number = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?|\d+(?:\.\d+)?|\.\d+)"
-    expression = rf"{number}(?:\s*(?:\*\*|[+\-*/^])\s*{number})+"
-    match = re.search(expression, user_text)
-    return match.group(0).strip() if match else None
+    expression = rf"[+-]?{number}(?:\s*(?:\*\*|[+\-*/^])\s*[+-]?{number})+"
+    command = re.search(r"\b(?:izracunaj|izračunaj|calculate|compute|koliko\s+je|what\s+is)\b\s*[:=]?\s*", user_text, re.I)
+    if command:
+        candidate = user_text[command.end():]
+        match = re.search(expression, candidate)
+        return match.group(0).strip() if match else None
+    # Without a command word, only calculate when the entire user message is an expression.
+    match = re.fullmatch(rf"\s*({expression})\s*[?!.]?\s*", user_text)
+    return match.group(1).strip() if match else None
 
 
 async def _inject_calculator_result(messages: list[dict[str, Any]]) -> str | None:
@@ -167,6 +172,8 @@ async def _inject_calculator_result(messages: list[dict[str, Any]]) -> str | Non
     if expression is None:
         return None
     result = await execute_tool("safe_calculator", {"expression": expression})
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=f"Safe Calculator rejected the expression: {result['error']}")
     system = next((item for item in messages if item.get("role") == "system"), None)
     note = (
         "\n\n[SAFE CALCULATOR VERIFIED RESULT] "
@@ -396,9 +403,16 @@ async def _stream_response(
             "role": "system",
             "content": "You are a helpful BLACK NEXUS assistant. Use available Nexus Tools when they materially improve accuracy. Cite source URLs. Never reveal hidden chain-of-thought.",
         })
-    content, usage, tool_events = await _complete_with_fallback(
+    generation = asyncio.create_task(_complete_with_fallback(
         messages, local_model, model, payload.temperature, payload.max_tokens
-    )
+    ))
+    while not generation.done():
+        try:
+            await asyncio.wait_for(asyncio.shield(generation), timeout=12)
+        except asyncio.TimeoutError:
+            # Keep the SSE connection active during long local model inference.
+            yield ": keep-alive\n\n"
+    content, usage, tool_events = await generation
     yield _chunk(identifier, created, model, {"role": "assistant"})
     for label in tool_events:
         yield _chunk(identifier, created, model, {"content": f"\n[TOOL: {label}]\n"})

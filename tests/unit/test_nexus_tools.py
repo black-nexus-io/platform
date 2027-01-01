@@ -57,3 +57,19 @@ def test_url_fetch_rejects_loopback_and_local_hosts() -> None:
         _public_url("http://127.0.0.1:8010/health")
     with pytest.raises(ValueError):
         _public_url("file:///etc/passwd")
+
+
+def test_safe_calculator_handles_european_format():
+    assert _calculate("18.450 * 0,71 + 340") == 13439.5
+
+
+def test_calculator_auto_detects_expression_without_command_word():
+    assert _requested_arithmetic_expression([
+        {"role": "user", "content": "18.450 * 0,71 + 340"}
+    ]) == "18.450 * 0,71 + 340"
+
+
+def test_calculator_does_not_extract_arithmetic_from_unrelated_prose():
+    assert _requested_arithmetic_expression([
+        {"role": "user", "content": "Explain why 2 + 2 equals 4"}
+    ]) is None

@@ -97,3 +97,12 @@ def test_api_gateway_fallback_uses_pulse_alias(monkeypatch) -> None:
 
     assert content == "Fallback answer"
     assert calls == ["Nexus 1 Horizon", "Nexus 1 Pulse"]
+
+
+def test_api_language_policy_limits_thought_process_and_locks_language() -> None:
+    messages = [{"role": "user", "content": "Objasni mi RAG i kako radi."}]
+    platform_routes._apply_response_language_policy(messages)
+    system = messages[0]["content"]
+    assert "same language" in system
+    assert "at most two short high-level bullets" in system
+    assert "Never repeat, paraphrase or preview the answer" in system

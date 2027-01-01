@@ -2784,3 +2784,155 @@ button:disabled {
     font-size: 9px;
     letter-spacing: .06em;
 }
+
+
+/* Studio viewport: independent conversation and artifact scroll regions. */
+@media (min-width: 761px) {
+    html,
+    body {
+        height: 100%;
+        overflow: hidden;
+    }
+
+    .nexus-shell {
+        height: 100dvh;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .nexus-main {
+        height: 100dvh;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .chat-workspace {
+        height: calc(100dvh - 65px);
+        min-height: 0;
+        overflow: hidden;
+        padding-top: 28px;
+        padding-bottom: 18px;
+    }
+
+    .chat-workspace.has-messages {
+        flex: 1 1 auto;
+        min-height: 0;
+        height: calc(100dvh - 65px);
+    }
+
+    .chat-workspace.has-messages > .message-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+    }
+
+    .chat-workspace.has-messages > .composer,
+    .chat-workspace.has-messages > .workspace-note {
+        flex: 0 0 auto;
+    }
+
+    .chat-workspace.has-messages:has(.artifact-panel) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(340px, 0.92fr);
+        grid-template-rows: minmax(0, 1fr) auto auto;
+        align-items: stretch;
+        gap: 0 22px;
+        width: min(1480px, calc(100% - 64px));
+    }
+
+    .chat-workspace.has-messages:has(.artifact-panel) > .message-list {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        max-height: none;
+        overflow-y: auto;
+    }
+
+    .chat-workspace.has-messages:has(.artifact-panel) > .composer {
+        grid-column: 1;
+        grid-row: 2;
+    }
+
+    .chat-workspace.has-messages:has(.artifact-panel) > .workspace-note {
+        grid-column: 1;
+        grid-row: 3;
+    }
+
+    .chat-workspace.has-messages:has(.artifact-panel) > .artifact-panel {
+        grid-column: 2;
+        grid-row: 1 / span 3;
+        min-height: 0;
+        max-height: 100%;
+        height: 100%;
+        margin: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        position: relative;
+    }
+}
+
+.composer,
+.artifact-panel,
+.agent-result,
+.agent-form,
+.model-profile-card,
+.quick-mode,
+.quick-examples-grid button {
+    border-color: #414141;
+}
+
+.composer,
+.artifact-panel {
+    background: #131313;
+}
+
+.message {
+    border-bottom-color: #292929;
+}
+
+@media (max-width: 760px) {
+    html,
+    body {
+        height: auto;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .nexus-shell,
+    .nexus-main {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+
+    .chat-workspace,
+    .chat-workspace.has-messages {
+        height: auto;
+        min-height: calc(100dvh - 150px);
+        overflow: visible;
+    }
+
+    .chat-workspace.has-messages > .message-list {
+        max-height: none;
+        overflow: visible;
+    }
+}
+
+/* Keep the Platform pages independently scrollable; the fixed viewport is Studio-only. */
+@media (min-width: 761px) {
+    html:has(body .platform-shell),
+    body:has(.platform-shell) {
+        height: auto;
+        overflow-x: hidden;
+        overflow-y: auto;
+    }
+
+    .platform-shell,
+    .platform-shell .nexus-main {
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+}

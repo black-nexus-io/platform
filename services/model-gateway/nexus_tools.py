@@ -228,7 +228,7 @@ def _normalize_number_format(expression: str) -> str:
 def _calculate(expression: str) -> float | int:
     if len(expression) > 300:
         raise ValueError("Expression is too long")
-    expression = _normalize_number_format(expression)
+    expression = _normalize_number_format(expression).replace("^", "**")
     tree = ast.parse(expression, mode="eval")
     binary = {
         ast.Add: lambda a, b: a + b,
