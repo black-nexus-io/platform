@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -91,6 +92,33 @@ def _update_run(
     db.commit()
 
 
+
+def _clean_run_task(task: str) -> str:
+    """Hide legacy internal review directives from user-facing run history."""
+    cleaned = re.sub(
+        r"\s*\[INTERNAL REVIEW INSTRUCTION\b.*?\]\s*",
+        " ",
+        task or "",
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _ensure_final_answer(output: str, draft: str) -> str:
+    """Keep the final answer section substantive if the model omits its body."""
+    text_output = (output or "").strip()
+    answer_match = re.search(r"(?im)^###\s+ANSWER\s*$", text_output)
+    if answer_match:
+        answer = text_output[answer_match.end():].strip()
+        answer = re.sub(r"(?is)\n###\s+THOUGHT PROCESS\s*\n.*$", "", answer).strip()
+        if answer:
+            return text_output[:answer_match.end()] + "\n\n" + answer
+        return text_output[:answer_match.end()] + "\n\n" + draft.strip()
+    if draft.strip():
+        return text_output + "\n\n### ANSWER\n\n" + draft.strip()
+    return text_output
+
+
 def _save_war_room_dpo(
     db: Session,
     access: TenantAccess,
@@ -160,7 +188,7 @@ async def run_war_room(
     output_total = 0
     revision_count = 0
 
-    async def stage(index: int, phase: str, system: str, context: str) -> str:
+    async def stage(index: int, phase: str, system: str, context: str, max_tokens: int = 900, fallback_answer: str = "") -> str:
         nonlocal input_total, output_total
         phases[index]["status"] = "running"
         _update_run(db, run_id, phases, "running", revision_count=revision_count)
@@ -173,8 +201,10 @@ async def run_war_room(
             [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
             model,
             0.25,
-            900,
+            max_tokens,
         )
+        if index == 3:
+            result = _ensure_final_answer(result, fallback_answer)
         input_total += in_tokens
         output_total += out_tokens
         phases[index]["status"] = "completed"
@@ -213,8 +243,9 @@ async def run_war_room(
         draft = await stage(
             1,
             "Draft",
-            "You are the BLACK NEXUS Writer. Produce a complete first draft that follows the plan. Mark uncertainty and do not fabricate evidence.",
-            f"TASK:\n{payload.task}\n\nARCHITECT PLAN:\n{plan}",
+            "You are the BLACK NEXUS Writer. Build directly on the Architect Plan and the supplied retrieved/source material. Preserve concrete URLs, citations, resource names and actionable steps; organize and improve what is already found instead of discarding it or starting empty searches. Search only if an approved search capability is explicitly available; never invent links or claim a search was run.",
+            f"TASK:\n{payload.task}\n\nARCHITECT PLAN AND RETRIEVED CONTEXT:\n{plan}",
+            max_tokens=1400,
         )
         rejected_draft = draft
         critique = ""
@@ -233,14 +264,17 @@ async def run_war_room(
                 draft = await stage(
                     1,
                     "Draft",
-                    "You are the BLACK NEXUS Writer revising a draft. Address every concrete critic finding. Preserve correct material; do not invent evidence.",
-                    f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nPREVIOUS DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+                    "You are the BLACK NEXUS Writer revising a draft. Address every concrete critic finding while preserving correct material, URLs, citations, resource names and practical steps from the previous draft. Do not discard prior findings or restart research. Do not invent evidence.",
+                    f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nPREVIOUS DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+                    max_tokens=1400,
                 )
         final = await stage(
             3,
             "Final Synthesis",
-            "You are the BLACK NEXUS Synthesis agent. Produce the final answer from the task, plan, latest draft and critique. Begin with headings exactly '### THOUGHT PROCESS' and '### ANSWER'. The THOUGHT PROCESS section is only a concise high-level rationale summary, material assumptions and verification checks, never private chain-of-thought or hidden deliberations. Resolve issues, avoid unsupported claims, and state material uncertainty.",
-            f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nLATEST DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+            "You are the BLACK NEXUS Final Synthesis agent. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by a brief high-level rationale of at most two bullets (no private chain-of-thought), then exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
+            f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nLATEST DRAFT (preserve the actual resources, URLs and steps):\n{draft}\n\nCRITIQUE (apply corrections without losing valid findings):\n{critique}",
+            max_tokens=1800,
+            fallback_answer=draft,
         )
         elapsed = int((time.perf_counter() - started) * 1000)
         _save_war_room_dpo(db, access, payload.task, rejected_draft, final, revision_count)
@@ -281,7 +315,7 @@ def list_agent_runs(
         .mappings()
         .all()
     )
-    return [dict(row) | {"id": str(row["id"])} for row in rows]
+    return [dict(row) | {"id": str(row["id"]), "task": _clean_run_task(row["task"])} for row in rows]
 
 
 @router.get("/v1/agents/runs/{run_id}")
@@ -301,7 +335,7 @@ def get_agent_run(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Agent run not found")
-    return dict(row) | {"id": str(row["id"])}
+    return dict(row) | {"id": str(row["id"]), "task": _clean_run_task(row["task"])}
 
 
 @router.get("/api/v1/memory")
@@ -607,7 +641,7 @@ async def stream_war_room(
         def emit(event: str, data: dict[str, Any]) -> str:
             return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
-        async def stage(index: int, system: str, context: str) -> AsyncIterator[str]:
+        async def stage(index: int, system: str, context: str, max_tokens: int = 900, fallback_answer: str = "") -> AsyncIterator[str]:
             nonlocal input_total, output_total
             phases[index]["status"] = "running"
             _update_run(db, run_id, phases, "running", revision_count=revision_count)
@@ -630,8 +664,10 @@ async def stream_war_room(
                 [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
                 model,
                 0.25,
-                900,
+                max_tokens,
             )
+            if index == 3:
+                result = _ensure_final_answer(result, fallback_answer)
             input_total += in_tokens
             output_total += out_tokens
             phases[index]["status"] = "completed"
@@ -666,11 +702,13 @@ async def stream_war_room(
             memory_context = "\n".join(
                 f"[{row['category']}] {row['content']}" for row in memory_rows
             )
+            from app.knowledge_routes import retrieve_knowledge_context
+            knowledge_context = await retrieve_knowledge_context(db, access, payload.task)
             plan = ""
             async for item in stage(
                 0,
-                "You are the BLACK NEXUS Architect. Break the task into a clear plan, constraints, assumptions and acceptance criteria. Do not invent facts.",
-                f"TASK:\n{payload.task}\n\nRELEVANT SAVED MEMORY:\n{memory_context or 'No relevant saved memory.'}",
+                "You are the BLACK NEXUS Architect. Plan the task and use the supplied retrieved knowledge/source pointers as the initial research base. Preserve useful source URLs and identify what the Draft should explain or verify. Do not invent facts or claim a search was run.",
+                f"TASK:\n{payload.task}\n\nRELEVANT SAVED MEMORY:\n{memory_context or 'No relevant saved memory.'}\n\nRETRIEVED KNOWLEDGE AND SOURCE POINTERS:\n{knowledge_context or 'No retrieved knowledge available.'}",
             ):
                 yield item
                 if item.startswith("event: phase") and '"status": "completed"' in item:
@@ -678,8 +716,9 @@ async def stream_war_room(
             draft = ""
             async for item in stage(
                 1,
-                "You are the BLACK NEXUS Writer. Produce a complete first draft that follows the plan. Mark uncertainty and do not fabricate evidence.",
-                f"TASK:\n{payload.task}\n\nARCHITECT PLAN:\n{plan}",
+                "You are the BLACK NEXUS Writer. Build directly on the Architect Plan and supplied retrieved/source material. Preserve concrete URLs, citations, resource names and actionable steps; organize and improve what is already found instead of discarding it or restarting empty searches. Mark uncertainty and do not fabricate evidence.",
+                f"TASK:\n{payload.task}\n\nARCHITECT PLAN AND RETRIEVED CONTEXT:\n{plan}",
+                max_tokens=1400,
             ):
                 yield item
                 if item.startswith("event: phase") and '"status": "completed"' in item:
@@ -710,8 +749,9 @@ async def stream_war_room(
                     )
                     async for item in stage(
                         1,
-                        "You are the BLACK NEXUS Writer revising a draft. Address every concrete critic finding. Preserve correct material.",
-                        f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nPREVIOUS DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+                        "You are the BLACK NEXUS Writer revising a draft. Address every concrete critic finding while preserving correct material, URLs, citations, resource names and practical steps from the previous draft. Do not discard prior findings or restart research.",
+                        f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nPREVIOUS DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+                        max_tokens=1400,
                     ):
                         yield item
                         if item.startswith("event: phase") and '"status": "completed"' in item:
@@ -719,8 +759,10 @@ async def stream_war_room(
             final = ""
             async for item in stage(
                 3,
-                "You are the BLACK NEXUS Synthesis agent. Produce the final answer from the task, plan, latest draft and critique. Begin with headings exactly '### THOUGHT PROCESS' and '### ANSWER'. The THOUGHT PROCESS section is only a concise high-level rationale summary, material assumptions and verification checks, never private chain-of-thought or hidden deliberations. Resolve issues and state material uncertainty.",
-                f"TASK:\n{payload.task}\n\nPLAN:\n{plan}\n\nLATEST DRAFT:\n{draft}\n\nCRITIQUE:\n{critique}",
+                "You are the BLACK NEXUS Final Synthesis agent. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by a brief high-level rationale of at most two bullets (no private chain-of-thought), then exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
+                f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nLATEST DRAFT (preserve the actual resources, URLs and steps):\n{draft}\n\nCRITIQUE (apply corrections without losing valid findings):\n{critique}",
+                max_tokens=1800,
+                fallback_answer=draft,
             ):
                 yield item
                 if item.startswith("event: phase") and '"status": "completed"' in item:

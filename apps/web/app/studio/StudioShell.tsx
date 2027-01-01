@@ -57,6 +57,7 @@ function cleanAgentOutput(content: string): string {
     .split("\n")
     .filter((line) => !/^\s*\[TOOL:\s*SAFE CALCULATOR\]\s*$/i.test(line))
     .filter((line) => !/^\s*VERDICT:\s*(?:PASS|REVISE)\s*$/i.test(line))
+    .filter((line) => !/^\s*\[INTERNAL REVIEW INSTRUCTION\b.*\]\s*$/i.test(line))
     .map((line) => line.replace(/^\s*PRECISE:\s*/i, ""))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -313,7 +314,11 @@ function AssistantMessage({ content }: { content: string }) {
   const answerIndex = remainder.search(/^### ANSWER\s*$/im);
   if (answerIndex < 0) return <MarkdownMessage content={content} />;
   const summary = remainder.slice(0, answerIndex).trim();
-  const answer = remainder.slice(answerIndex).replace(/^### ANSWER\s*\n/i, "");
+  const answer = remainder
+    .slice(answerIndex)
+    .replace(/^### ANSWER\s*\n/i, "")
+    .replace(/\n### THOUGHT PROCESS\s*\n[\s\S]*$/i, "")
+    .trim();
   return (
     <>
       {before && <MarkdownMessage content={before} />}
@@ -2405,7 +2410,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       {run.status.toUpperCase()}{" "}
                       <span>{run.revision_count} REVISIONS</span>
                     </div>
-                    <p>{run.task}</p>
+                    <p>{run.task.replace(/\s*\[INTERNAL REVIEW INSTRUCTION\b[\s\S]*?\]\s*/gi, " ").replace(/\s+/g, " ").trim()}</p>
                     {run.final_output && (
                       <small>
                         {run.final_output.slice(0, 260)}

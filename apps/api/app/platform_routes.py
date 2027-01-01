@@ -152,9 +152,9 @@ async def _ollama_chat_once(
                         "temperature": temperature,
                         "num_predict": max_tokens,
                         "num_ctx": {
-                            "Nexus 1 Pulse": 2048,
+                            "Nexus 1 Pulse": 4096,
                             "Nexus 1 Vector": 4096,
-                            "Nexus 1 Horizon": 2048,
+                            "Nexus 1 Horizon": 4096,
                         }.get(model, 2048 if model == "qwen2.5:3b" else 4096),
                     },
                 },
