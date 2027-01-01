@@ -2245,3 +2245,22 @@ button:disabled {
         max-width: 112px;
     }
 }
+
+/* Four universal entry points: balanced on desktop, stacked on narrow screens. */
+.quick-examples-subtitle {
+    margin: -3px 0 11px;
+    color: #777;
+    font-size: 10px;
+    line-height: 1.5;
+}
+.quick-examples-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.quick-examples-grid button {
+    min-height: 68px;
+}
+@media (max-width: 760px) {
+    .quick-examples-grid {
+        grid-template-columns: 1fr;
+    }
+}

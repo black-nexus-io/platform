@@ -130,62 +130,25 @@ const USER_ID =
   process.env.NEXT_PUBLIC_DEV_USER_ID ?? "00000000-0000-4000-8000-000000000002";
 const AGENT_ROLES = ["Architect", "Writer", "Critic", "Final Synthesis"];
 
-const PROFESSION_OPTIONS = [
-  "Pravo", "Medicina", "Građevina i arhitektura", "Finansije", "Obrazovanje",
-  "Biznis i trgovina", "Kreativna industrija", "Inženjering", "Nauka",
-  "Svakodnevni život", "AI entuzijasti", "Zanati", "Poljoprivreda",
-  "Ugostiteljstvo", "Javna uprava", "Transport i logistika", "Bezbednost",
-  "Mediji", "Nekretnine", "Sport i fitnes",
-  "Advokat", "Sudija", "Tužilac", "Pravni savetnik", "Notar", "Paralegal",
-  "Lekar opšte prakse", "Hirurg", "Medicinska sestra", "Farmaceut", "Stomatolog",
-  "Fizioterapeut", "Psiholog", "Veterinar", "Medicinski istraživač",
-  "Građevinski inženjer", "Arhitekta", "Geodeta", "Projektant", "Elektroinženjer",
-  "Mašinski inženjer", "Vodoinstalater", "Električar", "Zidar", "Stolar",
-  "Keramičar", "Bravar", "Automehaničar", "Tehničar",
-  "Računovođa", "Finansijski analitičar", "Revizor", "Ekonomista", "Bankar",
-  "Poreski savetnik", "Investicioni analitičar", "Preduzetnik",
-  "Nastavnik", "Profesor", "Vaspitač", "Instruktor", "Istraživač", "Student",
-  "Vlasnik radnje", "Prodavac", "Trgovac", "Menadžer prodaje", "Ugostitelj",
-  "Kuvar", "Frizer", "Kozmetičar", "Zanatlija", "Poljoprivrednik",
-  "Dizajner", "Grafički dizajner", "Fotograf", "Video montažer", "Pisac",
-  "Novinar", "Muzičar", "Umetnik", "Marketing stručnjak", "Prevodilac",
-  "Softverski inženjer", "Web developer", "DevOps inženjer", "Data scientist",
-  "AI istraživač", "Cybersecurity analitičar", "Mrežni inženjer",
-  "Naučnik", "Laboratorijski tehničar", "Ekolog", "Konsultant",
-  "Roditelj", "Organizator domaćinstva", "Freelancer", "AI entuzijasta"
-];
-
-const PROFESSION_GUIDANCE = (profession: string) => {
-  const value = profession.toLowerCase();
-  if (/advokat|sudij|tužil|prav|notar/.test(value))
-    return "LEGAL REVIEW: identify jurisdiction and date; distinguish law from general information; flag uncertainty and conflicts; cite primary legal sources; do not replace licensed legal counsel.";
-  if (/lek|medic|hirurg|farmac|stomat|psiholog|fizioter|veterin/.test(value))
-    return "HEALTHCARE REVIEW: prioritize patient safety, current clinical evidence, scope of practice, contraindications and escalation; do not diagnose or prescribe from incomplete information; identify where licensed clinical judgment is required.";
-  if (/građev|arhitekt|geodet|projekt|inženjer|električar|vodoinstal|zidar|stolar|bravar/.test(value))
-    return "ENGINEERING REVIEW: check applicable local codes, site conditions, units, structural and electrical safety, tolerances, maintainability and inspection requirements; flag calculations requiring a licensed engineer.";
-  if (/račun|finans|ekonom|bank|reviz|porez|invest/.test(value))
-    return "FINANCE REVIEW: state assumptions, currency, time horizon, tax and regulatory dependencies; distinguish estimates from verified figures; identify downside, liquidity and compliance risks.";
-  if (/nastav|profesor|vaspit|instruktor|student/.test(value))
-    return "EDUCATION REVIEW: align with learning objectives, learner level, evidence, accessibility and assessment; explain concepts clearly and avoid fabricated references.";
-  if (/prodav|trgov|radnj|ugost|kuvar|frizer|kozmet|poljopriv|preduzet|menadžer/.test(value))
-    return "OPERATIONS REVIEW: prioritize customer outcomes, practical workflow, stock or capacity, unit economics, local rules, service quality and measurable next steps.";
-  if (/dizajn|fotograf|video|pisac|novinar|muz|umet|marketing|prevod/.test(value))
-    return "CREATIVE REVIEW: assess audience, brief, originality, clarity, accessibility, factual accuracy, usage rights and production constraints.";
-  if (/softver|developer|devops|data|ai |cyber|mrež|tehnič/.test(value))
-    return "TECHNICAL REVIEW: assess correctness, security, privacy, reliability, maintainability, interoperability, testing and operational cost.";
-  return "PRACTICAL REVIEW: use real-world context, safety, applicable local rules, feasibility, cost, time and clear next actions. State assumptions and ask for missing critical facts.";
-};
-
-function professionTasks(profession: string) {
-  const value = profession.toLowerCase();
-  if (/advokat|prav|sudij|notar/.test(value)) return ["Summarise a legal document and flag clauses to verify", "Prepare a jurisdiction-aware case research checklist", "Draft a client update in plain language"];
-  if (/lek|medic|farmac|stomat|psiholog/.test(value)) return ["Summarise clinical literature and evidence limits", "Create a patient-safe appointment checklist", "Organise a non-identifying case note for review"];
-  if (/građev|arhitekt|inženjer|električar|vodoinstal/.test(value)) return ["Review a project brief for risks and missing inputs", "Create a site inspection and safety checklist", "Compare materials, cost assumptions and trade-offs"];
-  if (/račun|finans|ekonom|bank|porez/.test(value)) return ["Analyse a budget and show key assumptions", "Prepare a month-end reconciliation checklist", "Compare scenarios and downside risks"];
-  if (/nastav|profesor|student|vaspit/.test(value)) return ["Build a lesson plan with measurable outcomes", "Explain a difficult concept at the right level", "Create a study plan and self-assessment"];
-  if (/prodav|trgov|radnj|ugost|preduzet|menadžer/.test(value)) return ["Improve a customer journey for a small business", "Review pricing, margin and stock assumptions", "Create a simple daily operations checklist"];
-  if (/dizajn|fotograf|video|pisac|novinar|umet|marketing/.test(value)) return ["Turn a brief into a production-ready creative plan", "Review content for audience fit and originality", "Create a realistic publishing workflow"];
-  return ["Plan a real-world task from brief to delivery", "Review a decision for risks, costs and constraints", "Create a practical checklist for the next workday"];
+function inferTaskReview(task: string) {
+  const value = task.toLowerCase();
+  if (/contract|agreement|law|legal|regulation|clause|ugovor|zakon|pravni|sud/.test(value))
+    return "LEGAL REVIEW: identify the relevant jurisdiction and effective date, distinguish binding law from general information, flag ambiguous clauses and cite primary sources when available. Do not present this as a substitute for a qualified lawyer.";
+  if (/medical|health|symptom|clinical|patient|medicine|medicina|zdrav|lek|terapij/.test(value))
+    return "HEALTH REVIEW: prioritize safety and current evidence, state uncertainty, avoid unsupported diagnosis or treatment instructions, and identify when qualified clinical assessment is required.";
+  if (/build|construction|architecture|engineering|electrical|structural|građev|arhitekt|instal|projekat|proračun/.test(value))
+    return "ENGINEERING REVIEW: verify units, calculations, assumptions, applicable local standards, safety margins and inspection requirements. Flag work requiring licensed professional approval.";
+  if (/budget|finance|tax|investment|account|price|cost|revenue|profit|finans|porez|račun|trošak|zarad/.test(value))
+    return "FINANCIAL REVIEW: show formulas and assumptions, currency and time period, distinguish verified figures from estimates, and flag tax, regulatory, liquidity and downside risks.";
+  if (/lesson|research|study|scientific|paper|education|school|istraživ|nauč|škola|učen/.test(value))
+    return "RESEARCH AND LEARNING REVIEW: separate evidence from interpretation, check source quality and dates, explain the reasoning clearly, and never invent citations.";
+  if (/customer|shop|retail|inventory|sales|restaurant|business|trgov|prodaj|radnj|kupac|zalihe|poslov/.test(value))
+    return "BUSINESS OPERATIONS REVIEW: consider customer impact, workflow, capacity, inventory, unit economics, local requirements and measurable next steps.";
+  if (/design|image|brand|creative|write|story|marketing|dizajn|tekst|brend|kreativ/.test(value))
+    return "CREATIVE REVIEW: follow the brief and audience, preserve originality, check factual accuracy and usage rights, and make the deliverable practical to produce.";
+  if (/code|software|api|database|network|security|program|kod|softver|mrež/.test(value))
+    return "TECHNICAL REVIEW: check correctness, security, privacy, reliability, maintainability, tests and operating cost.";
+  return "GENERAL REAL-WORLD REVIEW: infer the task's domain from the request and supplied materials. Use relevant professional standards, source quality, safety, feasibility, cost and time constraints. State assumptions, distinguish facts from estimates, and ask only for critical missing information.";
 }
 
 function MarkdownMessage({ content }: { content: string }) {
@@ -441,10 +404,6 @@ export default function HomePage() {
   const [trainingExamples, setTrainingExamples] = useState<TrainingExample[]>(
     [],
   );
-  const [profession, setProfession] = useState("");
-  const [professionDraft, setProfessionDraft] = useState("");
-  const [professionMemoryId, setProfessionMemoryId] = useState("");
-  const [professionSaving, setProfessionSaving] = useState(false);
   const [arenaPrompt, setArenaPrompt] = useState("");
   const [arenaBusy, setArenaBusy] = useState(false);
   const [arenaResults, setArenaResults] = useState<Array<{ model: string; content: string }>>([]);
@@ -574,15 +533,6 @@ export default function HomePage() {
         api("/api/v1/memory/training-dataset"),
       ]);
       setMemoryItems(items ?? []);
-      const savedProfession = (items ?? []).find(
-        (item: MemoryItem) => item.category === "profession",
-      );
-      const savedProfessionValue = savedProfession
-        ? savedProfession.content.replace(/^Profession:\s*/i, "")
-        : "";
-      setProfession(savedProfessionValue);
-      setProfessionDraft(savedProfessionValue);
-      setProfessionMemoryId(savedProfession?.id ?? "");
       setTrainingOptIn(Boolean(preference.enabled));
       setTrainingExamples(dataset.examples ?? []);
     } catch (e) {
@@ -758,9 +708,7 @@ export default function HomePage() {
       headers,
       cache: "no-store",
       body: JSON.stringify({
-        task: profession
-          ? taskText + "\n\nPROFESSIONAL CONTEXT: The user's role is " + profession + ". " + PROFESSION_GUIDANCE(profession) + " Apply this review lens without inventing credentials or replacing licensed professional judgment."
-          : taskText,
+        task: taskText + "\n\n" + inferTaskReview(taskText) + " Apply the review lens inferred from the task itself; do not assume the user's occupation, credentials or authority.",
         model,
         max_revisions: 2,
       }),
@@ -928,12 +876,10 @@ export default function HomePage() {
           model: selectedModel,
           session_id: activeSessionId,
           messages: [
-            ...(profession
-              ? [{
-                  role: "system",
-                  content: "PROFESSIONAL CONTEXT: The user's role is " + profession + ". " + PROFESSION_GUIDANCE(profession) + " Tailor terminology, examples, task suggestions and verification criteria to this role. Do not assume the user is licensed or authorized to perform regulated work.",
-                }]
-              : []),
+            {
+              role: "system",
+              content: "UNIVERSAL TASK CONTEXT: Infer the relevant domain from the user's current request and attached source material, not from a stored occupation or user-selected profession. " + inferTaskReview(text) + " Adapt terminology, examples and verification criteria to the actual task. Do not assume the user holds a license or authorization for regulated work.",
+            },
             ...(internalFollowUp
               ? [{ role: "system", content: "FOLLOW-UP OUTPUT INSTRUCTION: " + internalFollowUp + " Follow the instruction while keeping the user's visible request natural and concise." }]
               : []),
@@ -1061,37 +1007,6 @@ export default function HomePage() {
     }
   }
 
-  async function saveProfession() {
-    const value = professionDraft.trim().slice(0, 120);
-    if (!value || professionSaving) return;
-    setProfessionSaving(true);
-    setError("");
-    try {
-      const content = "Profession: " + value;
-      const saved = professionMemoryId
-        ? await api("/api/v1/memory/" + professionMemoryId, {
-            method: "PATCH",
-            body: JSON.stringify({ content, category: "profession" }),
-          })
-        : await api("/api/v1/memory", {
-            method: "POST",
-            body: JSON.stringify({ content, category: "profession" }),
-          });
-      setProfession(value);
-      setProfessionDraft(value);
-      setProfessionMemoryId(saved.id);
-      setMemoryItems((current) => [
-        saved,
-        ...current.filter((item) => item.id !== saved.id && item.category !== "profession"),
-      ]);
-      setMemoryNotice("Profession saved to your private account memory.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Profession could not be saved");
-    } finally {
-      setProfessionSaving(false);
-    }
-  }
-
   async function runArena(event: FormEvent) {
     event.preventDefault();
     if (!arenaPrompt.trim() || arenaBusy) return;
@@ -1107,9 +1022,7 @@ export default function HomePage() {
     setArenaSaved(false);
     setError("");
     try {
-      const context = profession
-        ? "Professional context: " + profession + ". " + PROFESSION_GUIDANCE(profession)
-        : "Use a practical, evidence-aware approach and state uncertainty.";
+      const context = "Infer the relevant domain from the request itself. " + inferTaskReview(arenaPrompt.trim()) + " Use an evidence-aware approach and state uncertainty; do not assume the user's occupation or credentials.";
       const request = (selectedModel: string) =>
         api("/v1/chat/completions", {
           method: "POST",
@@ -1617,7 +1530,7 @@ export default function HomePage() {
             unoptimized
           />
         </a>
-        <div className="sidebar-label">WORKSPACE / EVERY PROFESSION</div>
+        <div className="sidebar-label">WORKSPACE</div>
         <button
           className={`nav-item ${tab === "chat" ? "active" : ""}`}
           onClick={() => {
@@ -1713,12 +1626,6 @@ export default function HomePage() {
         >
           <span>07</span> Billing &amp; Usage
         </button>
-        <button
-          className={"nav-item " + (tab === "docs" ? "active" : "")}
-          onClick={() => setTab("docs")}
-        >
-          <span>08</span> API Docs
-        </button>
         <div className="sidebar-account">
           <div className="sidebar-account-label">SIGNED IN</div>
           <div className="sidebar-account-email" title={signedInEmail}>
@@ -1788,35 +1695,6 @@ export default function HomePage() {
           <div
             className={`chat-workspace ${messages.length ? "has-messages" : ""}`}
           >
-            <section className="profession-strip" aria-label="Professional context">
-              <div className="profession-strip-copy">
-                <span className="eyebrow">UNIVERSAL PROFESSION &amp; ROLE ENGINE</span>
-                <strong>{profession ? "Working context: " + profession : "Set your profession or role"}</strong>
-                <small>Search an industry or role, or enter any exact occupation. Your choice is saved privately and tunes chat, task suggestions and War Room checks.</small>
-              </div>
-              <div className="profession-strip-controls">
-                <input
-                  list="nexus-profession-options"
-                  value={professionDraft}
-                  onChange={(event) => setProfessionDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void saveProfession();
-                    }
-                  }}
-                  placeholder="e.g. Civil engineer, lawyer, shop owner..."
-                  aria-label="Search or enter your profession"
-                  maxLength={120}
-                />
-                <datalist id="nexus-profession-options">
-                  {PROFESSION_OPTIONS.map((item) => <option key={item} value={item} />)}
-                </datalist>
-                <button type="button" onClick={() => void saveProfession()} disabled={professionSaving || !professionDraft.trim()}>
-                  {professionSaving ? "SAVING..." : "SAVE ROLE"}
-                </button>
-              </div>
-            </section>
             {messages.length === 0 ? (
               <>
               <div className="welcome-block">
@@ -1831,14 +1709,7 @@ export default function HomePage() {
                   autonomous agent teams.
                 </p>
               </div>
-              <div className="profession-task-suggestions">
-                <span className="field-label">{profession ? "SUGGESTED FOR " + profession.toUpperCase() : "START WITH A REAL-WORLD TASK"}</span>
-                {professionTasks(profession || "everyday life").map((suggestion) => (
-                  <button key={suggestion} type="button" onClick={() => setPrompt(suggestion)}>
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
+
               </>
             ) : (
               <div className="message-list">
@@ -2150,12 +2021,13 @@ export default function HomePage() {
               {messages.length === 0 && (
               <div className="quick-examples">
                 <div className="quick-examples-heading">START WITH A TASK</div>
+                <p className="quick-examples-subtitle">Examples across everyday work, documents, research, planning, writing and technology.</p>
                 <div className="quick-examples-grid">
                   <button
                     type="button"
                     onClick={() => {
                       setPrompt(
-                        "Summarize this idea into a clear, actionable one-page brief: [describe your idea].",
+                        "Review this document or contract. Summarize its key terms, obligations, risks, unclear clauses and points that need verification: [attach or describe the document].",
                       );
                       setQuickMode("fast");
                       setModel(
@@ -2164,8 +2036,8 @@ export default function HomePage() {
                       );
                     }}
                   >
-                    <span>FAST</span>
-                    <strong>Turn an idea into a brief</strong>
+                    <span>DOCUMENT REVIEW</span>
+                    <strong>Analyze a document or contract</strong>
                     <span className="quick-task-arrow" aria-hidden="true">
                       ↗
                     </span>
@@ -2174,7 +2046,7 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       setPrompt(
-                        "Analyze this problem deeply. Compare possible approaches, assumptions, risks and recommend a practical solution: [describe the problem].",
+                        "Summarize this research or set of sources. Separate established findings from interpretation, compare evidence quality and list open questions: [paste sources or attach files].",
                       );
                       setQuickMode("deep");
                       setModel(
@@ -2183,8 +2055,8 @@ export default function HomePage() {
                       );
                     }}
                   >
-                    <span>DEEP REASONING</span>
-                    <strong>Analyze a difficult problem</strong>
+                    <span>RESEARCH</span>
+                    <strong>Summarize research and evidence</strong>
                     <span className="quick-task-arrow" aria-hidden="true">
                       ↗
                     </span>
@@ -2193,16 +2065,29 @@ export default function HomePage() {
                     type="button"
                     onClick={() => {
                       setPrompt(
-                        "Create a complete execution plan for this objective, challenge it, revise weaknesses and deliver the final result: [describe the objective].",
+                        "Calculate and plan this real-world task. Show formulas, assumptions, costs, time estimates and a practical sequence of actions: [describe the situation and figures].",
                       );
-                      setQuickMode("war-room");
+                      setQuickMode("deep");
+                      setModel(models.find((item) => /vector/i.test(item.id))?.id ?? model);
                     }}
                   >
-                    <span>WAR ROOM</span>
-                    <strong>Build an execution plan</strong>
+                    <span>PLANNING</span>
+                    <strong>Calculate costs and plan the work</strong>
                     <span className="quick-task-arrow" aria-hidden="true">
                       ↗
                     </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPrompt("Help me write or build this. Clarify the goal, produce a usable first version, and check it for quality: [describe what you need].");
+                      setQuickMode("fast");
+                      setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? model);
+                    }}
+                  >
+                    <span>WRITING &amp; CODE</span>
+                    <strong>Draft, edit or build something</strong>
+                    <span className="quick-task-arrow" aria-hidden="true">↗</span>
                   </button>
                 </div>
                 <div className="active-memory-indicator">
@@ -2352,7 +2237,7 @@ export default function HomePage() {
               <p>
                 Every task passes through Plan, Draft, Critique and Final
                 Synthesis. The Critic can return a weak draft for up to two
-                revisions. {profession ? "The review lens is adapted for " + profession + "." : "Set a profession in Workspace to apply role-specific review criteria."}
+                revisions. Review criteria are inferred automatically from the task and its source material.
               </p>
             </div>
             <form className="agent-form" onSubmit={runTeam}>
