@@ -2264,3 +2264,72 @@ button:disabled {
         grid-template-columns: 1fr;
     }
 }
+
+/* Stable sidebar session layout: title truncates before the delete control. */
+.recent-session-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+.recent-session-row .recent-session-item {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 0;
+    align-items: center;
+    overflow: hidden;
+}
+.recent-session-title {
+    display: block !important;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden !important;
+    white-space: nowrap !important;
+    text-overflow: ellipsis;
+}
+.recent-session-delete {
+    flex: 0 0 24px;
+    width: 24px;
+    margin-left: auto;
+}
+.model-profile-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 22px;
+}
+.model-profile-card {
+    min-width: 0;
+    padding: 15px 16px;
+    border: 1px solid #303030;
+    border-radius: 7px;
+    background: #111;
+}
+.model-profile-card > span {
+    display: block;
+    margin-bottom: 9px;
+    color: #a9a9a9;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+}
+.model-profile-card > strong {
+    display: block;
+    color: #f1f1f1;
+    font-size: 13px;
+    line-height: 1.45;
+}
+.model-profile-card > p {
+    margin: 7px 0 0;
+    color: #858585;
+    font-size: 11px;
+    line-height: 1.55;
+}
+@media (max-width: 760px) {
+    .model-profile-grid {
+        grid-template-columns: 1fr;
+    }
+}
