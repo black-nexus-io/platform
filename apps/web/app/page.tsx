@@ -4,16 +4,55 @@ import Image from "next/image";
 import { useState } from "react";
 
 const plans = [
-  { name: "Starter", price: "$9", credits: "100K", href: "https://whop.com/checkout/plan_1RQ2S28Qdqq5c", detail: "For individual builders" },
-  { name: "Pro", price: "$29", credits: "1M", href: "https://whop.com/checkout/plan_C5cqr2qRIbeQM", detail: "For serious workloads", featured: true },
-  { name: "Business", price: "$99", credits: "5M", href: "https://whop.com/checkout/plan_PxyUFh0CEpIAW", detail: "For teams and products" },
+  {
+    name: "Starter",
+    price: "$9",
+    credits: "100K",
+    href: "https://whop.com/checkout/plan_1RQ2S28Qdqq5c",
+    detail: "For individual builders",
+  },
+  {
+    name: "Pro",
+    price: "$29",
+    credits: "1M",
+    href: "https://whop.com/checkout/plan_C5cqr2qRIbeQM",
+    detail: "For serious workloads",
+    featured: true,
+  },
+  {
+    name: "Business",
+    price: "$99",
+    credits: "5M",
+    href: "https://whop.com/checkout/plan_PxyUFh0CEpIAW",
+    detail: "For teams and products",
+  },
 ];
 
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "https://black-nexus-api.onrender.com";
+
 const stages = [
-  { name: "PLAN", role: "Architect", text: "Breaks the objective into a clear execution strategy, assumptions and constraints." },
-  { name: "DRAFT", role: "Writer", text: "Produces the first complete solution using the selected Nexus model and available tools." },
-  { name: "CRITIQUE", role: "Critic", text: "Challenges the draft, checks weak assumptions and requests revisions where needed." },
-  { name: "FINAL SYNTHESIS", role: "Coordinator", text: "Combines the strongest work into one structured, actionable result." },
+  {
+    name: "PLAN",
+    role: "Architect",
+    text: "Breaks the objective into a clear execution strategy, assumptions and constraints.",
+  },
+  {
+    name: "DRAFT",
+    role: "Writer",
+    text: "Produces the first complete solution using the selected Nexus model and available tools.",
+  },
+  {
+    name: "CRITIQUE",
+    role: "Critic",
+    text: "Challenges the draft, checks weak assumptions and requests revisions where needed.",
+  },
+  {
+    name: "FINAL SYNTHESIS",
+    role: "Coordinator",
+    text: "Combines the strongest work into one structured, actionable result.",
+  },
 ];
 
 export default function LandingPage() {
@@ -22,68 +61,279 @@ export default function LandingPage() {
     <main className="landing">
       <header className="landing-nav">
         <a className="landing-brand" href="/" aria-label="BLACK NEXUS home">
-          <Image src="/black-nexus-logo.png" alt="BLACK NEXUS" width={600} height={183} />
+          <Image
+            src="/black-nexus-logo.png"
+            alt="BLACK NEXUS"
+            width={600}
+            height={183}
+          />
         </a>
         <nav className="landing-links" aria-label="Main navigation">
-          <a href="#models">Models</a><a href="#war-room">War Room</a><a href="#api">API</a><a href="#pricing">Pricing</a>
+          <a href="#models">Models</a>
+          <a href="#war-room">War Room</a>
+          <a href="#api">API</a>
+          <a href="#pricing">Pricing</a>
         </nav>
         <div className="landing-actions">
-          <a className="landing-signin" href="/studio">Sign In</a>
-          <a className="landing-launch" href="/studio">LAUNCH STUDIO <span>↗</span></a>
+          <a className="landing-signin" href="/studio">
+            Sign In
+          </a>
+          <a className="landing-launch" href="/studio">
+            LAUNCH STUDIO <span>↗</span>
+          </a>
         </div>
       </header>
 
       <section className="landing-hero">
         <div className="landing-hero-grid" aria-hidden="true" />
-        <div className="landing-kicker"><span /> INDEPENDENT INTELLIGENCE INFRASTRUCTURE</div>
-        <h1>Sovereign AI Infrastructure <em>&amp;</em> Multi-Agent Intelligence.</h1>
-        <p className="landing-lede">BLACK NEXUS combines self-hosted models, autonomous multi-agent orchestration and the BLACK NEXUS Sovereign API · Standard SDK Drop-in. All model inference runs on our self-hosted infrastructure, with no external AI provider dependency.</p>
-        <div className="landing-hero-actions">
-          <a className="landing-launch" href="/studio">LAUNCH STUDIO <span>↗</span></a>
-          <a className="landing-secondary" href="#war-room">EXPLORE THE SYSTEM <span>↓</span></a>
+        <div className="landing-kicker">
+          <span /> INDEPENDENT INTELLIGENCE INFRASTRUCTURE
         </div>
-        <div className="landing-hero-foot"><span>SELF-HOSTED MODEL RUNTIME</span><span>MULTI-AGENT ORCHESTRATION</span><span>DEVELOPER-READY API</span></div>
+        <h1>
+          Sovereign AI Infrastructure <em>&amp;</em> Multi-Agent Intelligence.
+        </h1>
+        <p className="landing-lede">
+          BLACK NEXUS combines self-hosted models, autonomous multi-agent
+          orchestration and the BLACK NEXUS Sovereign API · Standard SDK
+          Drop-in. All model inference runs on our self-hosted infrastructure,
+          with no external AI provider dependency.
+        </p>
+        <div className="landing-hero-actions">
+          <a className="landing-launch" href="/studio">
+            LAUNCH STUDIO <span>↗</span>
+          </a>
+          <a className="landing-secondary" href="#war-room">
+            EXPLORE THE SYSTEM <span>↓</span>
+          </a>
+        </div>
+        <div className="landing-hero-foot">
+          <span>SELF-HOSTED MODEL RUNTIME</span>
+          <span>MULTI-AGENT ORCHESTRATION</span>
+          <span>DEVELOPER-READY API</span>
+        </div>
       </section>
 
       <section className="landing-section war-room-section" id="war-room">
-        <div className="landing-section-head"><span className="landing-index">01 / ORCHESTRATION</span><h2>Reasoning is a process.<br /><em>Not a single response.</em></h2><p>War Room turns a complex objective into a sequence of specialized roles. Each stage has a defined responsibility and the critique stage can request a revision before synthesis.</p></div>
+        <div className="landing-section-head">
+          <span className="landing-index">01 / ORCHESTRATION</span>
+          <h2>
+            Reasoning is a process.
+            <br />
+            <em>Not a single response.</em>
+          </h2>
+          <p>
+            War Room turns a complex objective into a sequence of specialized
+            roles. Each stage has a defined responsibility and the critique
+            stage can request a revision before synthesis.
+          </p>
+        </div>
         <div className="war-room-console">
-          <div className="console-top"><span>BLACK NEXUS / WAR ROOM</span><span className="console-live"><i /> WORKFLOW SEQUENCE</span></div>
-          <div className="war-room-flow">{stages.map((stage, index) => <button key={stage.name} type="button" className={activeStage === index ? "war-stage active" : "war-stage"} onClick={() => setActiveStage(index)}><span className="war-stage-no">0{index + 1}</span><strong>{stage.name}</strong><small>{stage.role}</small><span className="war-stage-arrow">{index < 3 ? "→" : "↗"}</span></button>)}</div>
-          <div className="war-stage-detail"><span>STAGE 0{activeStage + 1} / {stages[activeStage].role.toUpperCase()}</span><p>{stages[activeStage].text}</p><div className="war-stage-progress">{stages.map((stage, index) => <button key={stage.name} aria-label={"Show " + stage.name} className={index <= activeStage ? "done" : ""} onClick={() => setActiveStage(index)} />)}</div></div>
+          <div className="console-top">
+            <span>BLACK NEXUS / WAR ROOM</span>
+            <span className="console-live">
+              <i /> WORKFLOW SEQUENCE
+            </span>
+          </div>
+          <div className="war-room-flow">
+            {stages.map((stage, index) => (
+              <button
+                key={stage.name}
+                type="button"
+                className={
+                  activeStage === index ? "war-stage active" : "war-stage"
+                }
+                onClick={() => setActiveStage(index)}
+              >
+                <span className="war-stage-no">0{index + 1}</span>
+                <strong>{stage.name}</strong>
+                <small>{stage.role}</small>
+                <span className="war-stage-arrow">{index < 3 ? "→" : "↗"}</span>
+              </button>
+            ))}
+          </div>
+          <div className="war-stage-detail">
+            <span>
+              STAGE 0{activeStage + 1} /{" "}
+              {stages[activeStage].role.toUpperCase()}
+            </span>
+            <p>{stages[activeStage].text}</p>
+            <div className="war-stage-progress">
+              {stages.map((stage, index) => (
+                <button
+                  key={stage.name}
+                  aria-label={"Show " + stage.name}
+                  className={index <= activeStage ? "done" : ""}
+                  onClick={() => setActiveStage(index)}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
       <section className="landing-section" id="models">
-        <div className="landing-section-head"><span className="landing-index">02 / MODEL FAMILY</span><h2>NEXUS <em>MODELS</em></h2><p>Purpose-built model roles, presented through one consistent BLACK NEXUS workspace.</p></div>
-        <div className="model-cards">
-          <article className="model-card"><span className="model-number">N / 01</span><div className="model-orbit orbit-pulse"><b /></div><h3>Nexus 1 Pulse</h3><p className="model-role">THE FAST EXECUTOR</p><p>Responsive everyday execution for quick answers, structured drafts and routine tasks.</p><span className="model-tag">SPEED / EXECUTION</span></article>
-          <article className="model-card"><span className="model-number">N / 02</span><div className="model-orbit orbit-vector"><b /></div><h3>Nexus 1 Vector</h3><p className="model-role">THE DEEP REASONER</p><p>Extended analysis, technical problem-solving and code-oriented work where detail matters.</p><span className="model-tag">REASONING / CODE</span></article>
-          <article className="model-card"><span className="model-number">N / 03</span><div className="model-orbit orbit-horizon"><b /></div><h3>Nexus 1 Horizon</h3><p className="model-role">THE COORDINATOR</p><p>Multi-agent coordination across planning, drafting, critique and final synthesis.</p><span className="model-tag">COORDINATION / SYNTHESIS</span></article>
+        <div className="landing-section-head">
+          <span className="landing-index">02 / MODEL FAMILY</span>
+          <h2>
+            NEXUS <em>MODELS</em>
+          </h2>
+          <p>
+            Purpose-built model roles, presented through one consistent BLACK
+            NEXUS workspace.
+          </p>
         </div>
-        <div className="tool-strip"><span>INTEGRATED TOOLS</span><b>WEB SEARCH</b><b>URL FETCH</b><b>SAFE CALCULATOR</b><b>DATA ANALYZER</b></div>
+        <div className="model-cards">
+          <article className="model-card">
+            <span className="model-number">N / 01</span>
+            <div className="model-orbit orbit-pulse">
+              <b />
+            </div>
+            <h3>Nexus 1 Pulse</h3>
+            <p className="model-role">THE FAST EXECUTOR</p>
+            <p>
+              Responsive everyday execution for quick answers, structured drafts
+              and routine tasks.
+            </p>
+            <span className="model-tag">SPEED / EXECUTION</span>
+          </article>
+          <article className="model-card">
+            <span className="model-number">N / 02</span>
+            <div className="model-orbit orbit-vector">
+              <b />
+            </div>
+            <h3>Nexus 1 Vector</h3>
+            <p className="model-role">THE DEEP REASONER</p>
+            <p>
+              Extended analysis, technical problem-solving and code-oriented
+              work where detail matters.
+            </p>
+            <span className="model-tag">REASONING / CODE</span>
+          </article>
+          <article className="model-card">
+            <span className="model-number">N / 03</span>
+            <div className="model-orbit orbit-horizon">
+              <b />
+            </div>
+            <h3>Nexus 1 Horizon</h3>
+            <p className="model-role">THE COORDINATOR</p>
+            <p>
+              Multi-agent coordination across planning, drafting, critique and
+              final synthesis.
+            </p>
+            <span className="model-tag">COORDINATION / SYNTHESIS</span>
+          </article>
+        </div>
+        <div className="tool-strip">
+          <span>INTEGRATED TOOLS</span>
+          <b>WEB SEARCH · URL FETCH · SAFE CALCULATOR · DATA ANALYZER</b>
+        </div>
       </section>
 
       <section className="landing-section capabilities-section">
-        <div className="landing-section-head"><span className="landing-index">03 / PLATFORM CAPABILITIES</span><h2>NEXT-GEN <em>CAPABILITIES</em></h2><p>Designed as an intelligence system with controls and continuity, not just a chat interface.</p></div>
+        <div className="landing-section-head">
+          <span className="landing-index">03 / PLATFORM CAPABILITIES</span>
+          <h2>
+            NEXT-GEN <em>CAPABILITIES</em>
+          </h2>
+          <p>
+            Designed as an intelligence system with controls and continuity, not
+            just a chat interface.
+          </p>
+        </div>
         <div className="capability-list">
-          <article><span>01</span><div><h3>Self-Correction War Room</h3><p>Specialized agents review work, surface weaknesses and iterate before presenting a consolidated result.</p></div><b>↗</b></article>
-          <article><span>02</span><div><h3>Persistent Cognitive Memory</h3><p>Account-level context can be saved and managed to give future sessions useful continuity.</p></div><b>↗</b></article>
-          <article><span>03</span><div><h3>Zero-Trace Privacy Mode</h3><p>A dedicated mode designed to run without persistent memory or training-feedback capture.</p></div><b>↗</b></article>
+          <article>
+            <span>01</span>
+            <div>
+              <h3>Self-Correction War Room</h3>
+              <p>
+                Specialized agents review work, surface weaknesses and iterate
+                before presenting a consolidated result.
+              </p>
+            </div>
+            <b>↗</b>
+          </article>
+          <article>
+            <span>02</span>
+            <div>
+              <h3>Persistent Cognitive Memory</h3>
+              <p>
+                Account-level context can be saved and managed to give future
+                sessions useful continuity.
+              </p>
+            </div>
+            <b>↗</b>
+          </article>
+          <article>
+            <span>03</span>
+            <div>
+              <h3>Zero-Trace Privacy Mode</h3>
+              <p>
+                A dedicated mode designed to run without persistent memory or
+                training-feedback capture.
+              </p>
+            </div>
+            <b>↗</b>
+          </article>
         </div>
       </section>
 
       <section className="landing-section api-section" id="api">
-        <div className="landing-section-head"><span className="landing-index">04 / FOR DEVELOPERS</span><h2>NEXUS <em>API</em></h2><p>BLACK NEXUS Sovereign API · Standard SDK Drop-in. Familiar SDK integration; inference stays on our self-hosted infrastructure, with no external AI provider dependency.</p></div>
-        <div className="api-code-panel"><div className="code-panel-head"><span>REQUEST / CHAT COMPLETIONS</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-curl")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-curl">{`curl https://blacknexus.io/v1/chat/completions \\\n  -H "Authorization: Bearer nx_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{
+        <div className="landing-section-head">
+          <span className="landing-index">04 / FOR DEVELOPERS</span>
+          <h2>
+            NEXUS <em>API</em>
+          </h2>
+          <p>
+            BLACK NEXUS Sovereign API · Standard SDK Drop-in. Familiar SDK
+            integration; inference stays on our self-hosted infrastructure, with
+            no external AI provider dependency.
+          </p>
+        </div>
+        <div className="api-code-panel">
+          <div className="code-panel-head">
+            <span>REQUEST / CHAT COMPLETIONS</span>
+            <button
+              className="code-copy"
+              type="button"
+              onClick={() =>
+                navigator.clipboard.writeText(
+                  document.getElementById("nexus-curl")?.textContent ?? "",
+                )
+              }
+            >
+              COPY
+            </button>
+          </div>
+          <pre>
+            <code id="nexus-curl">{`API_BASE_URL="${API_BASE_URL}"
+
+curl "${API_BASE_URL}/v1/chat/completions" \\\n  -H "Authorization: Bearer nx_..." \\\n  -H "Content-Type: application/json" \\\n  -d '{
     "model": "nexus-1-pulse",
     "messages": [
       {"role": "user", "content": "Hello, Nexus."}
     ]
-  }'`}</code></pre><div className="code-divider" /><div className="code-panel-head code-python-head"><span>PYTHON / STANDARD SDK</span><button className="code-copy" type="button" onClick={() => navigator.clipboard.writeText(document.getElementById("nexus-python")?.textContent ?? "")}>COPY</button></div><pre><code id="nexus-python">{`from openai import OpenAI
+  }'`}</code>
+          </pre>
+          <div className="code-divider" />
+          <div className="code-panel-head code-python-head">
+            <span>PYTHON / STANDARD SDK</span>
+            <button
+              className="code-copy"
+              type="button"
+              onClick={() =>
+                navigator.clipboard.writeText(
+                  document.getElementById("nexus-python")?.textContent ?? "",
+                )
+              }
+            >
+              COPY
+            </button>
+          </div>
+          <pre>
+            <code id="nexus-python">{`from openai import OpenAI
 
 client = OpenAI(
-    base_url="https://blacknexus.io/v1",
+    base_url="${API_BASE_URL}/v1",
     api_key="nx_...",
 )
 
@@ -91,20 +341,104 @@ response = client.chat.completions.create(
     model="nexus-1-pulse",
     messages=[{"role": "user", "content": "Hello, Nexus."}],
 )
-print(response.choices[0].message.content)`}</code></pre><div className="code-panel-foot"><span>REPLACE THE HOST AND KEY WITH YOUR STUDIO CREDENTIALS.</span><a href="/studio">CREATE API KEY ↗</a></div></div>
+print(response.choices[0].message.content)`}</code>
+          </pre>
+          <div className="code-panel-foot">
+            <span>REPLACE THE HOST AND KEY WITH YOUR STUDIO CREDENTIALS.</span>
+            <a href="/studio">CREATE API KEY ↗</a>
+          </div>
+        </div>
       </section>
 
       <section className="landing-section pricing-section" id="pricing">
-        <div className="landing-section-head"><span className="landing-index">05 / ACCESS</span><h2>Transparent access.<br /><em>Measured by usage.</em></h2><p>Start with a free registration allowance, then add prepaid credits when your workload grows.</p></div>
-        <div className="pricing-cards">
-          <article className="pricing-card free-card"><span className="pricing-label">START HERE</span><h3>Free Trial</h3><div className="pricing-amount">$0</div><p className="pricing-credit">10,000 credits</p><p className="pricing-detail">Included with account registration. No payment required to get started.</p><a className="pricing-cta secondary-cta" href="/studio?register=1">CREATE FREE ACCOUNT ↗</a></article>
-          {plans.map((plan) => <article className={plan.featured ? "pricing-card featured" : "pricing-card"} key={plan.name}><span className="pricing-label">{plan.featured ? "MOST CAPABLE" : plan.name.toUpperCase()}</span><h3>{plan.name}</h3><div className="pricing-amount">{plan.price}<small> USD</small></div><p className="pricing-credit">{plan.credits} credits</p><p className="pricing-detail">{plan.detail}. Prepaid usage credits for BLACK NEXUS inference.</p><a className="pricing-cta" href={plan.href} target="_blank" rel="noreferrer">BUY CREDITS ↗</a></article>)}
+        <div className="landing-section-head">
+          <span className="landing-index">05 / ACCESS</span>
+          <h2>
+            Transparent access.
+            <br />
+            <em>Measured by usage.</em>
+          </h2>
+          <p>
+            Start with a free registration allowance, then add prepaid credits
+            when your workload grows.
+          </p>
         </div>
-        <p className="pricing-note">Credits are consumed by model and agent usage. Check current usage and balance inside Studio.</p>
+        <div className="pricing-cards">
+          <article className="pricing-card free-card">
+            <span className="pricing-label">START HERE</span>
+            <h3>Free Trial</h3>
+            <div className="pricing-amount">$0</div>
+            <p className="pricing-credit">10,000 credits</p>
+            <p className="pricing-detail">
+              Included with account registration. No payment required to get
+              started.
+            </p>
+            <a className="pricing-cta secondary-cta" href="/studio?register=1">
+              CREATE FREE ACCOUNT ↗
+            </a>
+          </article>
+          {plans.map((plan) => (
+            <article
+              className={
+                plan.featured ? "pricing-card featured" : "pricing-card"
+              }
+              key={plan.name}
+            >
+              <span className="pricing-label">
+                {plan.featured ? "MOST CAPABLE" : plan.name.toUpperCase()}
+              </span>
+              <h3>{plan.name}</h3>
+              <div className="pricing-amount">
+                {plan.price}
+                <small> USD</small>
+              </div>
+              <p className="pricing-credit">{plan.credits} credits</p>
+              <p className="pricing-detail">
+                {plan.detail}. Prepaid usage credits for BLACK NEXUS inference.
+              </p>
+              <a
+                className="pricing-cta"
+                href={plan.href}
+                target="_blank"
+                rel="noreferrer"
+              >
+                BUY CREDITS ↗
+              </a>
+            </article>
+          ))}
+        </div>
+        <p className="pricing-note">
+          Credits are consumed by model and agent usage. Check current usage and
+          balance inside Studio.
+        </p>
       </section>
 
-      <section className="landing-cta"><span className="landing-index">BLACK NEXUS / YOUR INTELLIGENCE LAYER</span><h2>Build with intelligence<br /><em>you can control.</em></h2><a className="landing-launch" href="/studio">LAUNCH STUDIO <span>↗</span></a></section>
-      <footer className="landing-footer"><a className="landing-brand" href="/" aria-label="BLACK NEXUS home"><Image src="/black-nexus-logo.png" alt="BLACK NEXUS" width={600} height={183} /></a><span>INDEPENDENT AI INFRASTRUCTURE</span><a href="/studio">STUDIO ↗</a><span>© {new Date().getFullYear()} BLACK NEXUS</span></footer>
+      <section className="landing-cta">
+        <span className="landing-index">
+          BLACK NEXUS / YOUR INTELLIGENCE LAYER
+        </span>
+        <h2>
+          Build with intelligence
+          <br />
+          <em>you can control.</em>
+        </h2>
+        <a className="landing-launch" href="/studio">
+          LAUNCH STUDIO <span>↗</span>
+        </a>
+      </section>
+      <footer className="landing-footer">
+        <a className="landing-brand" href="/" aria-label="BLACK NEXUS home">
+          <Image
+            src="/black-nexus-logo.png"
+            alt="BLACK NEXUS"
+            width={600}
+            height={183}
+          />
+        </a>
+        <span>INDEPENDENT AI INFRASTRUCTURE</span>
+        <a href="/studio">STUDIO ↗</a>
+        <span>© {new Date().getFullYear()} BLACK NEXUS</span>
+      </footer>
     </main>
   );
 }
