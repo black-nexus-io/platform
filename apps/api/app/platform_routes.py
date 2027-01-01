@@ -190,6 +190,7 @@ async def _ollama_chat_once(
                     "options": {
                         "temperature": temperature,
                         "num_predict": max_tokens,
+                        "repeat_penalty": 1.18,
                         "num_ctx": {
                             "Nexus 1 Pulse": 4096,
                             "Nexus 1 Vector": 4096,

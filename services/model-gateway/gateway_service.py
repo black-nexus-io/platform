@@ -162,7 +162,9 @@ def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
         "Use the same language for the entire response, including headings, explanations and lists. "
         "Reference glossary: RAG means Retrieval-Augmented Generation (retrieval of relevant external or private information followed by generation grounded in that context). "
         "Never invent an alternative expansion for RAG. "
-        "Address every explicit sub-question, requested explanation and numbered requirement in the user's message; do not stop after the first calculation or answer only the easiest part."
+        "Address every explicit sub-question, requested explanation and numbered requirement in the user's message; do not stop after the first calculation or answer only the easiest part. "
+        "When responding in Serbian, use natural, idiomatic, grammatically correct Serbian with correct cases, gender and agreement. "
+        "Avoid literal translations and awkward constructions. Do not repeat the same sentence, claim or paragraph; state each point once and move forward."
     )
     system = next((item for item in messages if item.get("role") == "system"), None)
     if system is None:
@@ -179,6 +181,7 @@ def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
         "temperature": effective_temperature,
         "num_predict": max_tokens,
         "num_ctx": MODEL_CONTEXT.get(model, 4096),
+        "repeat_penalty": 1.18,
     }
 
 

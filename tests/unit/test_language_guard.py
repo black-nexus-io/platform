@@ -42,3 +42,39 @@ def test_api_rejects_cjk_from_last_resort_fallback(monkeypatch):
     ))
     assert "Generisanje nije uspelo" in content
     assert calls == ["Nexus 1 Vector", "Nexus 1 Vector", "qwen2.5:3b"]
+
+
+def test_gateway_options_apply_repeat_penalty():
+    from gateway_service import _options
+
+    assert _options("Nexus 1 Pulse", 0.2, 256)["repeat_penalty"] == 1.18
+    assert _options("Nexus 1 Horizon", 0.2, 256)["repeat_penalty"] == 1.18
+
+
+def test_api_ollama_options_apply_repeat_penalty(monkeypatch):
+    import asyncio
+    from app import platform_routes
+
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"message": {"content": "Odgovor."}, "prompt_eval_count": 1, "eval_count": 2}
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return None
+        async def post(self, url, json):
+            captured.update(json)
+            return FakeResponse()
+
+    monkeypatch.setattr(platform_routes.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(platform_routes, "_model_config", lambda: ("http://ollama", "Nexus 1 Pulse", "ollama"))
+    asyncio.run(platform_routes._ollama_chat_once([], "Nexus 1 Pulse", 0.2, 256, 5))
+    assert captured["options"]["repeat_penalty"] == 1.18

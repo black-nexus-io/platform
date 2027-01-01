@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Image from "next/image";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -145,17 +145,17 @@ function inferTaskReview(task: string) {
     return "LEGAL REVIEW: identify the relevant jurisdiction and effective date, distinguish binding law from general information, flag ambiguous clauses and cite primary sources when available. Do not present this as a substitute for a qualified lawyer.";
   if (/medical|health|symptom|clinical|patient|medicine|medicina|zdrav|lek|terapij/.test(value))
     return "HEALTH REVIEW: prioritize safety and current evidence, state uncertainty, avoid unsupported diagnosis or treatment instructions, and identify when qualified clinical assessment is required.";
-  if (/build|construction|architecture|engineering|electrical|structural|građev|arhitekt|instal|projekat|proračun/.test(value))
+  if (/build|construction|architecture|engineering|electrical|structural|graÄ‘ev|arhitekt|instal|projekat|proraÄun/.test(value))
     return "ENGINEERING REVIEW: verify units, calculations, assumptions, applicable local standards, safety margins and inspection requirements. Flag work requiring licensed professional approval.";
-  if (/budget|finance|tax|investment|account|price|cost|revenue|profit|finans|porez|račun|trošak|zarad/.test(value))
+  if (/budget|finance|tax|investment|account|price|cost|revenue|profit|finans|porez|raÄun|troÅ¡ak|zarad/.test(value))
     return "FINANCIAL REVIEW: show formulas and assumptions, currency and time period, distinguish verified figures from estimates, and flag tax, regulatory, liquidity and downside risks.";
-  if (/lesson|research|study|scientific|paper|education|school|istraživ|nauč|škola|učen/.test(value))
+  if (/lesson|research|study|scientific|paper|education|school|istraÅ¾iv|nauÄ|Å¡kola|uÄen/.test(value))
     return "RESEARCH AND LEARNING REVIEW: separate evidence from interpretation, check source quality and dates, explain the reasoning clearly, and never invent citations.";
   if (/customer|shop|retail|inventory|sales|restaurant|business|trgov|prodaj|radnj|kupac|zalihe|poslov/.test(value))
     return "BUSINESS OPERATIONS REVIEW: consider customer impact, workflow, capacity, inventory, unit economics, local requirements and measurable next steps.";
   if (/design|image|brand|creative|write|story|marketing|dizajn|tekst|brend|kreativ/.test(value))
     return "CREATIVE REVIEW: follow the brief and audience, preserve originality, check factual accuracy and usage rights, and make the deliverable practical to produce.";
-  if (/code|software|api|database|network|security|program|kod|softver|mrež/.test(value))
+  if (/code|software|api|database|network|security|program|kod|softver|mreÅ¾/.test(value))
     return "TECHNICAL REVIEW: check correctness, security, privacy, reliability, maintainability, tests and operating cost.";
   return "GENERAL REAL-WORLD REVIEW: infer the task's domain from the request and supplied materials. Use relevant professional standards, source quality, safety, feasibility, cost and time constraints. State assumptions, distinguish facts from estimates, and ask only for critical missing information.";
 }
@@ -206,7 +206,7 @@ function MarkdownMessage({ content }: { content: string }) {
           <h3 key={index}>{inline(block.value)}</h3>
         ) : block.kind === "list" ? (
           <div className="markdown-list-item" key={index}>
-            • {inline(block.value)}
+            â€¢ {inline(block.value)}
           </div>
         ) : block.kind === "tool" ? (
           <span className="nexus-tool-indicator" key={index}>
@@ -313,10 +313,20 @@ function extractFinalAnswer(content: string): string {
   return content.replace(/^### THOUGHT PROCESS\s*\n[\s\S]*?(?=^### ANSWER\s*$)/im, "").replace(/^### THOUGHT PROCESS\s*\n[\s\S]*$/im, "").trim();
 }
 
-function shouldOpenArtifact(content: string, diagramRequested = false): boolean {
-  if (diagramRequested || /```(?:mermaid|[a-z0-9_+-]+)?\s*\n/i.test(content)) return true;
-  const structured = /^#{1,3}\s+|^\s*(?:[-*]\s+|\d+[.)]\s+)|^\s*\|.+\|/m.test(content);
-  return content.length > 900 && structured;
+function shouldOpenArtifact(content: string): boolean {
+  if (/```(?:mermaid|[a-z0-9_+-]+)?\s*\n/i.test(content)) return true;
+  const sections = content.match(/^#{1,3}\s+.+$/gm) ?? [];
+  return content.length > 1200 && sections.length > 1;
+}
+
+function artifactReadyMessage(userText: string): string {
+  if (/[\u0400-\u04ff]/.test(userText)) {
+    return "Ð”Ð¾ÐºÑƒÐ¼ÐµÐ½Ñ‚ Ñ˜Ðµ ÑÐ¿Ñ€ÐµÐ¼Ð°Ð½ Ñƒ Ð´ÐµÑÐ½Ð¾Ð¼ Ð¿Ð°Ð½ÐµÐ»Ñƒ (Live Artifact).";
+  }
+  if (/[ÄÄ‡Å¾Å¡Ä‘ÄŒÄ†Å½Å Ä]/.test(userText) || /\b(Å¡ta|sta|sam|smo|su|kako|molim|uradi|napravi|objasni|Å¾elim|zelim)\b/i.test(userText)) {
+    return "Dokument je spreman u desnom panelu (Live Artifact).";
+  }
+  return "The document is ready in the right panel (Live Artifact).";
 }
 
 function AssistantMessage({ content }: { content: string }) {
@@ -618,11 +628,9 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           ),
         );
         if (
-          session.final_output &&
-          (session.final_output.length > 900 ||
-            session.final_output.includes("```"))
+          session.final_output && shouldOpenArtifact(session.final_output)
         ) {
-          saveArtifact("War Room deliverable", session.final_output);
+          saveArtifact("War Room deliverable", extractFinalAnswer(session.final_output));
         }
       }
     } catch (e) {
@@ -778,7 +786,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     status: data.status,
                     output:
                       data.output ??
-                      (data.status === "running" ? "Working…" : ""),
+                      (data.status === "running" ? "Workingâ€¦" : ""),
                   }),
                   agent: label,
                 },
@@ -963,8 +971,10 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         const result = await runWarRoomStream(text, controller.signal, internalFollowUp);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
-        const visibleAnswer =
-          "War Room completed. The full deliverable and agent outputs are available in Live Artifact.";
+        const hasArtifact = shouldOpenArtifact(answer);
+        const visibleAnswer = hasArtifact
+          ? artifactReadyMessage(text)
+          : extractFinalAnswer(answer);
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         setAgentResults(
           (result.phases ?? []).map(
@@ -981,7 +991,9 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           setMemoryNotice(
             "Self-correction DPO pair saved to Training Data Vault",
           );
-        saveArtifact("War Room deliverable", extractFinalAnswer(answer));
+        if (hasArtifact) {
+          saveArtifact("War Room deliverable", extractFinalAnswer(answer));
+        }
         return;
       }
       const selectedModel = selectedImages.length
@@ -1124,9 +1136,12 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           return;
         }
       }
-      const opensArtifact = shouldOpenArtifact(answer, diagramRequested);
+      const opensArtifact = shouldOpenArtifact(answer);
       if (opensArtifact) {
-        const visibleAnswer = "Deliverable is ready in Live Artifact. The side panel contains the clean final content.";
+        const hasArtifact = shouldOpenArtifact(answer);
+        const visibleAnswer = hasArtifact
+          ? artifactReadyMessage(text)
+          : extractFinalAnswer(answer);
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         saveArtifact(
           diagramRequested ? "Verified diagram" : answer.includes("```") ? "Code artifact" : "Generated document",
@@ -1254,11 +1269,8 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
             buildAgentResult(phase),
         ),
       );
-      if (
-        data.final &&
-        (data.final.length > 900 || data.final.includes("```"))
-      ) {
-        saveArtifact("War Room deliverable", data.final);
+      if (data.final && shouldOpenArtifact(data.final)) {
+        saveArtifact("War Room deliverable", extractFinalAnswer(data.final));
       }
       await Promise.all([loadAgentRuns(), loadRecentSessions(), loadMemory()]);
       if (data.revision_count > 0 && trainingOptIn)
@@ -1664,7 +1676,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   onClick={() => void deleteRecentSession(session.id)}
                   disabled={busy}
                 >
-                  ×
+                  Ã—
                 </button>
               </div>
             ))
@@ -1908,7 +1920,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             void saveAssistantFeedback(index, true)
                           }
                         >
-                          👍
+                          ðŸ‘
                         </button>
                         <button
                           type="button"
@@ -1925,16 +1937,20 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             void saveAssistantFeedback(index, false)
                           }
                         >
-                          👎
+                          ðŸ‘Ž
                         </button>
                       </div>
                     )}
                   </article>
                 ))}
-                {busy && (
-                  <div className="thinking-line">
-                    <span /> NEXUS IS THINKING
-                  </div>
+                {busy && (!messages.length || messages[messages.length - 1]?.role !== "assistant" || !messages[messages.length - 1]?.content.trim()) && (
+                  <article className="message assistant thinking-message" aria-live="polite">
+                    <div className="message-role">NEXUS</div>
+                    <div className="message-content thinking-indicator">
+                      <span className="thinking-node" aria-hidden="true" />
+                      <span>Thinking</span>
+                    </div>
+                  </article>
                 )}
                 <div ref={messageEndRef} />
               </div>
@@ -2055,7 +2071,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                         )
                       }
                     >
-                      ×
+                      Ã—
                     </button>
                   </div>
                 ))}
@@ -2093,7 +2109,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     <span>DOCUMENT REVIEW</span>
                     <strong>Analyze a document or contract</strong>
                     <span className="quick-task-arrow" aria-hidden="true">
-                      ↗
+                      â†—
                     </span>
                   </button>
                   <button
@@ -2112,7 +2128,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     <span>RESEARCH</span>
                     <strong>Summarize research and evidence</strong>
                     <span className="quick-task-arrow" aria-hidden="true">
-                      ↗
+                      â†—
                     </span>
                   </button>
                   <button
@@ -2128,7 +2144,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     <span>PLANNING</span>
                     <strong>Calculate costs and plan the work</strong>
                     <span className="quick-task-arrow" aria-hidden="true">
-                      ↗
+                      â†—
                     </span>
                   </button>
                   <button
@@ -2141,7 +2157,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   >
                     <span>WRITING &amp; CODE</span>
                     <strong>Draft, edit or build something</strong>
-                    <span className="quick-task-arrow" aria-hidden="true">↗</span>
+                    <span className="quick-task-arrow" aria-hidden="true">â†—</span>
                   </button>
                 </div>
                 <div className="active-memory-indicator">
@@ -2168,15 +2184,17 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       STOP
                     </button>
                   )}
-                  <button
-                    className="send-button"
-                    type="submit"
-                    disabled={
-                      busy || uploadingDocuments || (!prompt.trim() && attachments.length === 0 && attachedDocuments.length === 0)
-                    }
-                  >
-                    {busy ? "WORKING..." : "SEND"}
-                  </button>
+                  {!busy && (
+                    <button
+                      className="send-button"
+                      type="submit"
+                      disabled={
+                        uploadingDocuments || (!prompt.trim() && attachments.length === 0 && attachedDocuments.length === 0)
+                      }
+                    >
+                      SEND
+                    </button>
+                  )}
                 </div>
               </div>
             </form>
@@ -2460,7 +2478,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     {run.final_output && (
                       <small>
                         {run.final_output.slice(0, 260)}
-                        {run.final_output.length > 260 ? "…" : ""}
+                        {run.final_output.length > 260 ? "â€¦" : ""}
                       </small>
                     )}
                   </article>
@@ -2476,7 +2494,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
               <p className="eyebrow">NEXUS API / ACCESS MANAGEMENT</p>
               <h1>Your API keys.</h1>
               <p>
-                BLACK NEXUS Sovereign API · Standard SDK Drop-in. Create and
+                BLACK NEXUS Sovereign API Â· Standard SDK Drop-in. Create and
                 revoke credentials for applications using BLACK NEXUS models and
                 agents. Model inference runs on our self-hosted infrastructure,
                 with no external AI provider dependency. A new key is displayed
@@ -2506,7 +2524,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
             {newKey && (
               <div className="new-key-panel">
                 <p className="eyebrow">
-                  COPY THIS KEY NOW â€” IT WILL NOT BE SHOWN AGAIN
+                  COPY THIS KEY NOW Ã¢â‚¬â€ IT WILL NOT BE SHOWN AGAIN
                 </p>
                 <code>{newKey}</code>
                 <button
@@ -2529,7 +2547,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   <div>
                     <strong>{key.name}</strong>
                     <small>
-                      {key.key_prefix}â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢ Â·
+                      {key.key_prefix}Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢Ã¢â‚¬Â¢ Ã‚Â·
                       Created {new Date(key.created_at).toLocaleDateString()}
                     </small>
                   </div>
@@ -2589,7 +2607,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     disabled={busy}
                     onClick={() => void purchasePlan(plan.id)}
                   >
-                    {busy ? "PREPARING CHECKOUT…" : "CONTINUE TO WHOP"}
+                    {busy ? "PREPARING CHECKOUTâ€¦" : "CONTINUE TO WHOP"}
                   </button>
                 </article>
               ))}
@@ -2614,7 +2632,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     <strong className="whitespace-nowrap">
                       ${Number(usage.summary.total_cost_usd).toFixed(4)}
                     </strong>
-                    <small>USD · metered inference</small>
+                    <small>USD Â· metered inference</small>
                   </article>
                   <article className="usage-card">
                     <span>TOTAL TOKENS</span>
@@ -2894,7 +2912,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 <article className="training-example" key={example.id}>
                   <div className="training-example-head">
                     <span>
-                      {example.kind.toUpperCase()} · {example.source}
+                      {example.kind.toUpperCase()} Â· {example.source}
                     </span>
                     <button
                       className="revoke-button"
