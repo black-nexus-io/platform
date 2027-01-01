@@ -1596,7 +1596,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           <div className="topbar-context">
             {mode === "platform" ? "NEXUS PLATFORM / " : "NEXUS STUDIO / "}
             {tab === "chat"
-              ? "STUDIO"
+              ? "WORKSPACE"
               : tab === "agents"
                 ? "WAR ROOM"
                 : tab === "arena"
