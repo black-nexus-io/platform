@@ -73,6 +73,13 @@ def _record_usage(
     record_metered_usage(db, access, endpoint, model, input_tokens, output_tokens, duration_ms)
 
 
+def _model_headers(provider: str) -> dict[str, str]:
+    token = os.getenv("MODEL_GATEWAY_API_KEY", "")
+    if provider == "openai-compatible" and token:
+        return {"Authorization": f"Bearer {token}"}
+    return {}
+
+
 def _model_config() -> tuple[str, str, str]:
     import os
 
@@ -95,7 +102,7 @@ async def _ollama_chat(
     base_url, _, provider = _model_config()
     runtime_model = model if provider == "openai-compatible" else _resolve_model(model)
     try:
-        async with httpx.AsyncClient(timeout=float(os.getenv("MODEL_GATEWAY_TIMEOUT", "180"))) as client:
+        async with httpx.AsyncClient(timeout=float(os.getenv("MODEL_GATEWAY_TIMEOUT", "180")), headers=_model_headers(provider)) as client:
             if provider == "openai-compatible":
                 response = await client.post(
                     f"{base_url}/v1/chat/completions",
@@ -148,7 +155,7 @@ async def _ensure_runtime_model(model: str) -> None:
     base_url, _, provider = _model_config()
     endpoint = "/v1/models" if provider == "openai-compatible" else "/api/tags"
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, headers=_model_headers(provider)) as client:
             response = await client.get(f"{base_url}{endpoint}")
             response.raise_for_status()
         payload = response.json()
@@ -234,7 +241,7 @@ async def _stream_chat_response(
             + "\n\n"
         )
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10), headers=_model_headers(provider)) as client:
                 if provider == "openai-compatible":
                     request_body = {
                         "model": model,
@@ -375,7 +382,7 @@ async def list_models(
 ) -> dict[str, Any]:
     base_url, default_model, provider = _model_config()
     try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
+        async with httpx.AsyncClient(timeout=8.0, headers=_model_headers(provider)) as client:
             endpoint = "/v1/models" if provider == "openai-compatible" else "/api/tags"
             response = await client.get(f"{base_url}{endpoint}")
             response.raise_for_status()

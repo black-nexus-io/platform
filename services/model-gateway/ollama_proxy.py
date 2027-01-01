@@ -1,0 +1,37 @@
+﻿from __future__ import annotations
+import hmac, os
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse
+app = FastAPI(docs_url=None, redoc_url=None)
+BASE = os.getenv("OLLAMA_LOCAL_URL", "http://127.0.0.1:11434").rstrip("/")
+def authorize(request: Request):
+    expected = os.getenv("OLLAMA_PROXY_TOKEN", "")
+    supplied = request.headers.get("authorization", "")
+    if not expected or not hmac.compare_digest(supplied, f"Bearer {expected}"):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+@app.get("/health")
+async def health(request: Request):
+    authorize(request)
+    async with httpx.AsyncClient(timeout=3) as client:
+        r = await client.get(f"{BASE}/api/tags")
+        r.raise_for_status()
+        return {"status":"ready"}
+@app.get("/api/tags")
+async def tags(request: Request):
+    authorize(request)
+    async with httpx.AsyncClient(timeout=8) as client:
+        r = await client.get(f"{BASE}/api/tags")
+        r.raise_for_status()
+        return r.json()
+@app.post("/api/chat")
+async def chat(request: Request):
+    authorize(request)
+    body = await request.json()
+    async def stream():
+        async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
+            async with client.stream("POST", f"{BASE}/api/chat", json=body) as r:
+                r.raise_for_status()
+                async for chunk in r.aiter_bytes():
+                    yield chunk
+    return StreamingResponse(stream(), media_type="application/x-ndjson")

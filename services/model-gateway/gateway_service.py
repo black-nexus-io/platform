@@ -12,13 +12,23 @@ from typing import Any
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse, JSONResponse
 from nexus_tools import TOOL_DEFINITIONS, execute_tool
 from pydantic import BaseModel, Field
 
 load_dotenv(override=True)
 app = FastAPI(title="BLACK NEXUS Internal Model Gateway", docs_url=None, redoc_url=None)
+
+
+@app.middleware("http")
+async def require_gateway_key(request: Request, call_next):
+    if request.url.path.startswith("/v1/"):
+        expected = os.getenv("GATEWAY_API_KEY", "")
+        supplied = request.headers.get("authorization", "")
+        if not expected or supplied != f"Bearer {expected}":
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+    return await call_next(request)
 
 
 class Message(BaseModel):
@@ -52,6 +62,11 @@ def _config() -> tuple[str, str]:
     base = os.getenv("MODEL_GATEWAY_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
     default = os.getenv("NEXUS_DEFAULT_MODEL", "Nexus 1 Pulse")
     return base, default
+
+
+def _upstream_headers() -> dict[str, str]:
+    token = os.getenv("OLLAMA_PROXY_TOKEN", "")
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def _resolve_model(model: str) -> str:
@@ -161,7 +176,7 @@ async def _complete_with_tools(
     if calculator_expression:
         tool_events.append("SAFE CALCULATOR")
     try:
-        async with httpx.AsyncClient(timeout=float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180'))) as client:
+        async with httpx.AsyncClient(timeout=float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180')), headers=_upstream_headers()) as client:
             for _ in range(5):
                 response = await client.post(
                     f"{base}/api/chat",
@@ -226,7 +241,7 @@ async def _stream_once(
 ) -> AsyncIterator[str]:
     base, _ = _config()
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180')), connect=10)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(float(os.getenv('MODEL_GATEWAY_TIMEOUT', '180')), connect=10), headers=_upstream_headers()) as client:
             async with client.stream(
                 "POST",
                 f"{base}/api/chat",
@@ -376,7 +391,7 @@ async def _stream_response(
 async def health() -> dict[str, str]:
     base, _ = _config()
     try:
-        async with httpx.AsyncClient(timeout=3) as client:
+        async with httpx.AsyncClient(timeout=3, headers=_upstream_headers()) as client:
             response = await client.get(f"{base}/api/tags")
             response.raise_for_status()
     except httpx.HTTPError as exc:
@@ -390,7 +405,7 @@ async def health() -> dict[str, str]:
 async def models() -> dict[str, Any]:
     base, default = _config()
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
+        async with httpx.AsyncClient(timeout=8, headers=_upstream_headers()) as client:
             response = await client.get(f"{base}/api/tags")
             response.raise_for_status()
         items = response.json().get("models", [])
