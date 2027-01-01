@@ -8,11 +8,37 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services" / "model-gateway"))
 
 from nexus_tools import _analyze, _calculate, _public_url
+from gateway_service import _requested_arithmetic_expression
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "api"))
+from app.platform_routes import _apply_response_language_policy
+
+
+def test_response_language_policy_covers_serbian_and_rag_definition() -> None:
+    messages = [
+        {"role": "system", "content": "You are Nexus 1 Vector. Analyze systematically."},
+        {"role": "user", "content": "Objasni šta je RAG."},
+    ]
+    _apply_response_language_policy(messages)
+    assert "same language" in messages[0]["content"].lower()
+    assert "Serbian" in messages[0]["content"]
+    assert "Retrieval-Augmented Generation" in messages[0]["content"]
+    assert "Never invent a different expansion of RAG" in messages[0]["content"]
 
 
 def test_safe_calculator_handles_arithmetic_and_functions() -> None:
     assert _calculate("2 * (3 + 4)") == 14
     assert _calculate("sqrt(81) + 1") == 10
+
+
+def test_safe_calculator_parses_european_thousands_and_decimals() -> None:
+    assert _calculate("18.450 * 0,21 + 340") == pytest.approx(4214.5)
+    assert _calculate("1.234.567,89 + 0,11") == pytest.approx(1234568)
+
+
+def test_calculator_request_extraction_keeps_european_number_format() -> None:
+    messages = [{"role": "user", "content": "Izračunaj 18.450 * 0,21 + 340 i objasni uštedu."}]
+    assert _requested_arithmetic_expression(messages) == "18.450 * 0,21 + 340"
 
 
 def test_safe_calculator_rejects_code_execution() -> None:

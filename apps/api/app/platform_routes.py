@@ -81,6 +81,30 @@ def _message_text(content: Any) -> str:
     return ""
 
 
+def _apply_response_language_policy(messages: list[dict[str, Any]]) -> None:
+    """Enforce the user's language for direct Ollama and gateway-backed generations."""
+    latest_user = next(
+        (_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"),
+        "",
+    )
+    if not latest_user:
+        return
+    policy = (
+        "LANGUAGE REQUIREMENT: Respond entirely in the same language as the user's request. "
+        "When the request is in Serbian (Latin or Cyrillic), every heading, explanation, list and conclusion must be in Serbian. "
+        "Do not answer in English just because these instructions or technical sources are in English. "
+        "Keep product names, code, API identifiers and established technical terms unchanged when appropriate. "
+        "AI REFERENCE: RAG stands for Retrieval-Augmented Generation. It retrieves relevant information from an external or private knowledge source and uses that context to ground the generated response. "
+        "Never invent a different expansion of RAG. "
+        "Address every explicit sub-question, requested explanation and numbered requirement; do not omit parts of a multi-part request."
+    )
+    system = next((item for item in messages if item.get("role") == "system"), None)
+    if system is None:
+        messages.insert(0, {"role": "system", "content": policy})
+    elif policy not in str(system.get("content", "")):
+        system["content"] = str(system.get("content", "")) + "\n" + policy
+
+
 def _compress_context(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     system = [item for item in messages if item.get("role") == "system"][:1]
     history = [item for item in messages if item.get("role") != "system"][-4:]
@@ -173,6 +197,8 @@ async def _ollama_chat(
     messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int
 ) -> tuple[str, int, int]:
     """Use the requested model first, then retry the active Qwen 2.5 3B fallback."""
+    messages = [dict(item) for item in messages]
+    _apply_response_language_policy(messages)
     primary_error: Exception | None = None
     _, _, provider = _model_config()
     primary_timeout = float(

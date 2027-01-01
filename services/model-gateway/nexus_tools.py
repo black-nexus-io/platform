@@ -9,6 +9,7 @@ import io
 import ipaddress
 import json
 import math
+import re
 import socket
 from html.parser import HTMLParser
 from urllib.parse import quote_plus, urljoin, urlparse
@@ -205,9 +206,29 @@ async def _url_fetch(url: str) -> dict[str, object]:
     raise ValueError("Too many redirects or invalid URL")
 
 
+def _normalize_number_format(expression: str) -> str:
+    """Normalize European thousands and decimal separators before safe parsing."""
+    number = re.compile(
+        r"(?<![\w.])(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?|\d+(?:\.\d+)?|\.\d+)(?![\w.])"
+    )
+
+    def normalize(match: re.Match[str]) -> str:
+        value = match.group(0)
+        if "." in value and "," in value:
+            return value.replace(".", "").replace(",", ".")
+        if "," in value:
+            return value.replace(",", ".")
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", value):
+            return value.replace(".", "")
+        return value
+
+    return number.sub(normalize, expression)
+
+
 def _calculate(expression: str) -> float | int:
     if len(expression) > 300:
         raise ValueError("Expression is too long")
+    expression = _normalize_number_format(expression)
     tree = ast.parse(expression, mode="eval")
     binary = {
         ast.Add: lambda a, b: a + b,

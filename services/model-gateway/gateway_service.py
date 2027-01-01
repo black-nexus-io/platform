@@ -123,7 +123,11 @@ def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
         "If the user writes in Serbian (Latin or Cyrillic), respond in Serbian; "
         "otherwise use the language the user used. Keep product names, code, "
         "API identifiers and technical terms unchanged where appropriate. "
-        "Do not switch to English merely because system instructions are in English."
+        "Do not switch to English merely because system instructions are in English. "
+        "Use the same language for the entire response, including headings, explanations and lists. "
+        "Reference glossary: RAG means Retrieval-Augmented Generation (retrieval of relevant external or private information followed by generation grounded in that context). "
+        "Never invent an alternative expansion for RAG. "
+        "Address every explicit sub-question, requested explanation and numbered requirement in the user's message; do not stop after the first calculation or answer only the easiest part."
     )
     system = next((item for item in messages if item.get("role") == "system"), None)
     if system is None:
@@ -152,7 +156,7 @@ def _requested_arithmetic_expression(messages: list[dict[str, Any]]) -> str | No
     )
     if not re.search(r"\b(izracunaj|izračunaj|calculate|compute|koliko\s+je|what\s+is)\b", user_text, re.I):
         return None
-    number = r"(?:\d+(?:\.\d+)?|\.\d+)"
+    number = r"(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?|\d+(?:\.\d+)?|\.\d+)"
     expression = rf"{number}(?:\s*(?:\*\*|[+\-*/^])\s*{number})+"
     match = re.search(expression, user_text)
     return match.group(0).strip() if match else None
@@ -167,7 +171,8 @@ async def _inject_calculator_result(messages: list[dict[str, Any]]) -> str | Non
     note = (
         "\n\n[SAFE CALCULATOR VERIFIED RESULT] "
         f"{expression} = {result.get('result')}. "
-        "Use this exact computed value in the answer and explain the operation."
+        "Use this exact computed value in the answer and explain the operation. "
+        "Still answer every other question, requested explanation and numbered item in the user's message; the calculation must not replace or shorten the rest of the response."
     )
     if system is not None:
         system["content"] = str(system.get("content", "")) + note
@@ -252,7 +257,9 @@ async def _complete_with_tools(
                     arguments = fn.get("arguments", {})
                     if not isinstance(arguments, dict):
                         arguments = {}
-                    tool_events.append(TOOL_LABELS.get(name, "TOOL"))
+                    label = TOOL_LABELS.get(name, "TOOL")
+                    if label not in tool_events:
+                        tool_events.append(label)
                     result = await execute_tool(name, arguments)
                     working.append(
                         {

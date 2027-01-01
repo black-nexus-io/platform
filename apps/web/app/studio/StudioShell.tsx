@@ -730,81 +730,122 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       };
     } | null = null;
     let finalSynthesis: { phase: string; status: string; output: string } | null = null;
-    while (true) {
-      const { value, done } = await reader.read();
-      buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
-      const frames = buffer.split("\n\n");
-      buffer = frames.pop() ?? "";
-      for (const frame of frames) {
-        const eventName = frame.match(/^event: (.+)$/m)?.[1];
-        const dataLine = frame
-          .split("\n")
-          .find((line) => line.startsWith("data: "));
-        if (!eventName || !dataLine) continue;
-        const data = JSON.parse(dataLine.slice(6));
-        if (eventName === "phase") {
-          setAgentResults((current) => {
-            const label = data.phase;
-            const rest = current.filter(
-              (item) => !item.agent.startsWith(data.phase),
-            );
-            return [
-              ...rest,
-              {
-                ...buildAgentResult({
-                  phase: data.phase,
-                  status: data.status,
-                  output:
-                    data.output ??
-                    (data.status === "running" ? "Working…" : ""),
-                }),
-                agent: label,
-              },
-            ];
-          });
-        } else if (eventName === "revision") {
-          setAgentResults((current) =>
-            current.map((item) =>
-              item.agent.startsWith("Critique")
-                ? {
-                    ...item,
-                    agent: "Critique",
-                    status: "revision requested (" + data.revision_count + ")",
-                    verdict: "REVISE",
-                    output: data.critic_feedback,
-                  }
-                : item,
-            ),
-          );
-        } else if (eventName === "phase" && /final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
-          finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
-        } else if (eventName === "complete") {
-          finalResult = data;
-        } else if (eventName === "error") {
-          throw new Error(data.detail ?? "War Room failed");
-        }
-      }
-      if (done) {
-        // Process a final SSE frame even if the server closes without a trailing blank line.
-        if (buffer.trim()) {
-          const eventName = buffer.match(/^event: (.+)$/m)?.[1];
-          const dataLine = buffer.split("\n").find((line) => line.startsWith("data: "));
-          if (eventName && dataLine) {
-            const data = JSON.parse(dataLine.slice(6));
-            if (eventName === "complete") finalResult = data;
-            if (eventName === "phase" && /final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
+    let sessionId: string | null = null;
+    let streamFailure: unknown = null;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() ?? "";
+        for (const frame of frames) {
+          const eventName = frame.match(/^event: (.+)$/m)?.[1];
+          const dataLine = frame
+            .split("\n")
+            .find((line) => line.startsWith("data: "));
+          if (!eventName || !dataLine) continue;
+          const data = JSON.parse(dataLine.slice(6));
+          if (eventName === "phase") {
+            if (data.run_id) sessionId = String(data.run_id);
+            if (/final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
               finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
             }
+            setAgentResults((current) => {
+              const label = data.phase;
+              const rest = current.filter(
+                (item) => !item.agent.startsWith(data.phase),
+              );
+              return [
+                ...rest,
+                {
+                  ...buildAgentResult({
+                    phase: data.phase,
+                    status: data.status,
+                    output:
+                      data.output ??
+                      (data.status === "running" ? "Working…" : ""),
+                  }),
+                  agent: label,
+                },
+              ];
+            });
+          } else if (eventName === "revision") {
+            setAgentResults((current) =>
+              current.map((item) =>
+                item.agent.startsWith("Critique")
+                  ? {
+                      ...item,
+                      agent: "Critique",
+                      status: "revision requested (" + data.revision_count + ")",
+                      verdict: "REVISE",
+                      output: data.critic_feedback,
+                    }
+                  : item,
+              ),
+            );
+          } else if (eventName === "complete") {
+            finalResult = data;
+            if (data.id) sessionId = String(data.id);
+          } else if (eventName === "error") {
+            throw new Error(data.detail ?? "War Room failed");
           }
         }
-        break;
+        if (done) {
+          // Process a final SSE frame even if the server closes without a trailing blank line.
+          if (buffer.trim()) {
+            const eventName = buffer.match(/^event: (.+)$/m)?.[1];
+            const dataLine = buffer.split("\n").find((line) => line.startsWith("data: "));
+            if (eventName && dataLine) {
+              const data = JSON.parse(dataLine.slice(6));
+              if (data.run_id) sessionId = String(data.run_id);
+              if (eventName === "complete") {
+                finalResult = data;
+                if (data.id) sessionId = String(data.id);
+              }
+              if (eventName === "phase" && /final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
+                finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
+              }
+            }
+          }
+          break;
+        }
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      streamFailure = error;
+    }
+    // Render's request stream can close while the durable run continues on the API.
+    // Recover the authoritative result from the persisted session instead of failing the chat.
+    if (!finalResult && sessionId) {
+      const deadline = Date.now() + 10 * 60 * 1000;
+      let session = await api(`/api/v1/sessions/${sessionId}`);
+      while (session.status === "running" && Date.now() < deadline) {
+        const phases = Array.isArray(session.phases) ? session.phases : [];
+        setAgentResults(phases.map((phase: { phase: string; status: string; output: string }) => buildAgentResult(phase)));
+        await new Promise((resolve) => window.setTimeout(resolve, 1500));
+        session = await api(`/api/v1/sessions/${sessionId}`);
+      }
+      if (session.status === "completed" && String(session.final_output ?? "").trim()) {
+        finalResult = {
+          id: String(session.id),
+          status: "completed",
+          final: String(session.final_output),
+          phases: Array.isArray(session.phases) ? session.phases : [],
+          revision_count: Number(session.revision_count ?? 0),
+        };
+      } else if (session.status === "failed") {
+        throw new Error("War Room run failed on the server. Review the saved phase history and retry.");
+      } else if (session.status === "running") {
+        throw new Error("War Room is still processing. Reopen this session to retrieve its final synthesis.");
       }
     }
     if (!finalResult && finalSynthesis?.output.trim()) {
-      finalResult = { id: "", status: "completed", final: finalSynthesis.output, phases: [finalSynthesis], revision_count: 0 };
+      finalResult = { id: sessionId ?? "", status: "completed", final: finalSynthesis.output, phases: [finalSynthesis], revision_count: 0 };
     }
-    if (!finalResult || !finalResult.final?.trim())
+    if (!finalResult || !finalResult.final?.trim()) {
+      if (streamFailure instanceof Error) throw streamFailure;
       throw new Error("War Room finished without a verified Final Synthesis. Please retry the review.");
+    }
     return finalResult;
   }
 
