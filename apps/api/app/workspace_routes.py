@@ -123,7 +123,9 @@ def _language_lock(language: str) -> str:
         f"Do not use any language other than {language}, unless the user explicitly requests translation or quotes source text. "
         "Keep code, URLs, product names and established technical identifiers unchanged. "
         "Preserve the machine-readable Critic verdict markers VERDICT: PASS and VERDICT: REVISE exactly when required by the orchestration protocol. "
-        "If agent context is in another language, understand it but produce your output only in the locked language."
+        "If agent context is in another language, understand it but produce your output only in the locked language. "
+        "Any visible THOUGHT PROCESS may contain at most three short, clear high-level bullets; never reveal private chain-of-thought. "
+        + ("OBAVEZNO: Ceo odgovor i razmišljanje napiši isključivo na srpskom jeziku (latinica)." if language == "Serbian (Latin)" else "OBAVEZNO: Ceo odgovor napiši isključivo na istom jeziku i pismu koje je korisnik koristio.")
     )
 
 def _clean_run_task(task: str) -> str:
@@ -266,7 +268,7 @@ async def run_war_room(
             if review_instructions else ""
         ) + _language_lock(detected_language)
         result, in_tokens, out_tokens = await _ollama_chat(
-            [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": context + "\n\n" + ("OBAVEZNO: Ceo odgovor i razmišljanje napiši isključivo na srpskom jeziku (latinica)." if detected_language == "Serbian (Latin)" else f"OBAVEZNO: Ceo odgovor napiši isključivo na jeziku {detected_language}.")}],
             model,
             0.25,
             max_tokens,
@@ -368,7 +370,7 @@ async def run_war_room(
         final = await stage(
             3,
             "Final Synthesis",
-            "You are the BLACK NEXUS Coordinator. Synthesize and improve the supplied Architect Plan, Writer Draft and Critic findings. The strict detected_language lock in the system prompt is authoritative; never switch languages because source material or agent notes use another language. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by at most two short bullets describing only the approach and verification criteria. Do not reveal hidden chain-of-thought. The bullets must not restate, summarize or paraphrase any conclusion, recommendation, fact or sentence that appears in ANSWER. Then write exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
+            "You are the BLACK NEXUS Coordinator. Synthesize and improve the supplied Architect Plan, Writer Draft and Critic findings. The strict detected_language lock in the system prompt is authoritative; never switch languages because source material or agent notes use another language. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by at most three short bullets describing only the approach and verification criteria. Do not reveal hidden chain-of-thought. The bullets must not restate, summarize or paraphrase any conclusion, recommendation, fact or sentence that appears in ANSWER. Then write exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
             f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nLATEST DRAFT (preserve the actual resources, URLs and steps):\n{draft}\n\nCRITIQUE (apply corrections without losing valid findings):\n{critique}",
             max_tokens=1800,
             fallback_answer=draft,
@@ -758,7 +760,7 @@ async def stream_war_room(
                 if review_instructions else ""
             ) + _language_lock(detected_language)
             generation = asyncio.create_task(_ollama_chat(
-                [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
+                [{"role": "system", "content": system_prompt}, {"role": "user", "content": context + "\n\n" + ("OBAVEZNO: Ceo odgovor i razmišljanje napiši isključivo na srpskom jeziku (latinica)." if detected_language == "Serbian (Latin)" else f"OBAVEZNO: Ceo odgovor napiši isključivo na jeziku {detected_language}.")}],
                 model,
                 0.25,
                 max_tokens,
@@ -918,7 +920,7 @@ async def stream_war_room(
             final = ""
             async for item in stage(
                 3,
-                "You are the BLACK NEXUS Coordinator. Synthesize and improve the supplied Architect Plan, Writer Draft and Critic findings. The strict detected_language lock in the system prompt is authoritative; never switch languages because source material or agent notes use another language. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by at most two short bullets describing only the approach and verification criteria. Do not reveal hidden chain-of-thought. The bullets must not restate, summarize or paraphrase any conclusion, recommendation, fact or sentence that appears in ANSWER. Then write exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
+                "You are the BLACK NEXUS Coordinator. Synthesize and improve the supplied Architect Plan, Writer Draft and Critic findings. The strict detected_language lock in the system prompt is authoritative; never switch languages because source material or agent notes use another language. Synthesize and improve the supplied Plan, Draft and Critique; do not restart research, call or simulate Web Search, or spend tokens repeating searches. The Draft contains the gathered findings: retain its concrete resource links, citations, names, comparisons and step-by-step recommendations, correcting only issues identified by the Critique. Start with exactly '### THOUGHT PROCESS' followed by at most three short bullets describing only the approach and verification criteria. Do not reveal hidden chain-of-thought. The bullets must not restate, summarize or paraphrase any conclusion, recommendation, fact or sentence that appears in ANSWER. Then write exactly '### ANSWER'. At least 80% of the response must be the substantive ANSWER. The ANSWER must be complete, readable and actionable; never leave it empty. If information is uncertain, state that clearly rather than replacing useful findings with a new search.",
                 f"TASK:\n{payload.task}\n\nPLAN AND RETRIEVED CONTEXT:\n{plan}\n\nLATEST DRAFT (preserve the actual resources, URLs and steps):\n{draft}\n\nCRITIQUE (apply corrections without losing valid findings):\n{critique}",
                 max_tokens=1800,
                 fallback_answer=draft,

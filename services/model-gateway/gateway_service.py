@@ -107,6 +107,31 @@ def _ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return converted
 
 
+def _contains_cjk(text: str) -> bool:
+    return re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", text or "") is not None
+
+
+def _user_wrote_chinese(messages: list[dict[str, Any]]) -> bool:
+    latest = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
+    return _contains_cjk(latest)
+
+
+def _append_user_language_instruction(messages: list[dict[str, Any]], language: str) -> None:
+    user = next((item for item in reversed(messages) if item.get("role") == "user"), None)
+    if user is None:
+        return
+    instruction = (
+        "OBAVEZNO: Ceo odgovor, svi naslovi, objašnjenja, liste i eventualni kratki sažetak pristupa napiši isključivo na srpskom jeziku (latinica). Ne koristi kineske znakove niti prelazi na engleski."
+        if language == "Serbian (Latin)" else
+        "OBAVEZNO: Ceo odgovor i svi naslovi napiši isključivo na srpskom jeziku (ćirilica). Ne koristi kineske znakove niti prelazi na engleski."
+        if language == "Serbian (Cyrillic)" else
+        f"MANDATORY: Write the entire response, headings and lists only in {language}. Do not use Chinese characters unless the user explicitly requested Chinese."
+    )
+    content = user.get("content", "")
+    if isinstance(content, str) and instruction not in content:
+        user["content"] = content.rstrip() + "\n\n" + instruction
+
+
 def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
     """Keep every model response in the language used by the latest user request."""
     latest_user = next(
@@ -119,6 +144,15 @@ def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
     )
     if not latest_user:
         return
+    if _contains_cjk(latest_user):
+        language = "Chinese"
+    elif re.search(r"[\u0400-\u04ff]", latest_user):
+        language = "Serbian (Cyrillic)" if re.search(r"[ђјљњћџЂЈЉЊЋЏ]", latest_user) else "Russian"
+    elif re.search(r"[čćžšđČĆŽŠĐ]", latest_user) or re.search(r"\b(šta|sta|sam|smo|su|testirao|testirala|želim|zelim|tačno|tacno|kako|zašto|zasto|može|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi)\b", latest_user, re.I):
+        language = "Serbian (Latin)"
+    else:
+        language = "the user's language"
+    _append_user_language_instruction(messages, language)
     policy = (
         "Always answer in the same language as the user's latest request. "
         "If the user writes in Serbian (Latin or Cyrillic), respond in Serbian; "
@@ -213,6 +247,7 @@ async def _complete_with_tools(
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     tool_events: list[str] = []
     working = [dict(item) for item in messages]
+    language_retry_used = False
     _apply_language_policy(working)
     if working and working[0].get("role") == "system":
         working[0]["content"] += (
@@ -250,6 +285,15 @@ async def _complete_with_tools(
                         )
                     if not content.strip():
                         raise HTTPException(status_code=502, detail="Model returned an empty response")
+                    if _contains_cjk(content) and not _user_wrote_chinese(working):
+                        if language_retry_used:
+                            raise HTTPException(status_code=502, detail="Model returned text in the wrong writing system after language retry")
+                        language_retry_used = True
+                        original_user = _message_text(next((item for item in reversed(working) if item.get("role") == "user"), {}).get("content", ""))
+                        retry_language = "Serbian (Cyrillic)" if re.search(r"[\u0400-\u04ff]", original_user) else "Serbian (Latin)"
+                        _append_user_language_instruction(working, retry_language)
+                        working.append({"role": "system", "content": "LANGUAGE VALIDATION FAILED: the previous draft contained CJK characters. Discard it completely and regenerate the full answer in the user's language only. Do not include CJK characters."})
+                        continue
                     return content, usage, tool_events
                 working.append(
                     {
@@ -300,6 +344,16 @@ async def _complete_with_fallback(
             return result
     except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
         primary_error = exc
+    print(f"[model-gateway] active model {model!r} failed; making one quiet retry: {primary_error}")
+    try:
+        retry = await _complete_with_tools(
+            messages, local_model, model, temperature, max_tokens,
+            timeout_seconds=float(os.getenv("MODEL_GATEWAY_PRIMARY_RETRY_TIMEOUT", "90")),
+        )
+        if retry[0].strip():
+            return retry
+    except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        print(f"[model-gateway] active model retry failed: {exc}")
     print(f"[model-gateway] primary model {model!r} failed or returned empty; retrying qwen2.5:3b: {primary_error}")
     try:
         fallback = await _complete_with_tools(
@@ -310,11 +364,9 @@ async def _complete_with_fallback(
             return fallback
     except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
         print(f"[model-gateway] qwen2.5:3b fallback failed: {exc}")
-    return (
-        "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed.",
-        {"prompt_tokens": 0, "completion_tokens": 0},
-        [],
-    )
+    latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
+    failure = "Generisanje nije uspelo ni nakon automatskih pokušaja. Zahtev nije završen." if re.search(r"[čćžšđČĆŽŠĐ]|\b(sam|smo|su|testirao|testirala|šta|sta|kako|objasni|uradi)\b", latest_user, re.I) else "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed."
+    return (failure, {"prompt_tokens": 0, "completion_tokens": 0}, [])
 
 
 async def _stream_once(

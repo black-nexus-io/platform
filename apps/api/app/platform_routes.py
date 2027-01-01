@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import secrets
 import time
 import uuid
@@ -82,6 +83,10 @@ def _message_text(content: Any) -> str:
     return ""
 
 
+def _contains_cjk(text_value: str) -> bool:
+    return re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", text_value or "") is not None
+
+
 def _apply_response_language_policy(messages: list[dict[str, Any]]) -> None:
     """Enforce the user's language for direct Ollama and gateway-backed generations."""
     latest_user = next(
@@ -90,6 +95,13 @@ def _apply_response_language_policy(messages: list[dict[str, Any]]) -> None:
     )
     if not latest_user:
         return
+    is_serbian_latin = bool(re.search(r"[čćžšđČĆŽŠĐ]", latest_user) or re.search(r"\b(šta|sta|sam|smo|su|testirao|testirala|želim|zelim|tačno|tacno|kako|zašto|zasto|može|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi)\b", latest_user, re.I))
+    is_serbian_cyrillic = bool(re.search(r"[ђјљњћџЂЈЉЊЋЏ]", latest_user))
+    user_message = next((item for item in reversed(messages) if item.get("role") == "user"), None)
+    if user_message is not None and isinstance(user_message.get("content"), str):
+        explicit = ("OBAVEZNO: Ceo odgovor, svi naslovi, objašnjenja, liste i eventualni kratki sažetak pristupa napiši isključivo na srpskom jeziku (latinica). Ne koristi kineske znakove niti prelazi na engleski." if is_serbian_latin else "OBAVEZNO: Ceo odgovor napiši isključivo na srpskom jeziku (ćirilica). Ne koristi kineske znakove niti prelazi na engleski." if is_serbian_cyrillic else "MANDATORY: Write the entire response only in the same language and writing system as the user's request. Do not use CJK characters unless the user explicitly requests Chinese.")
+        if explicit not in user_message["content"]:
+            user_message["content"] = user_message["content"].rstrip() + "\n\n" + explicit
     policy = (
         "LANGUAGE REQUIREMENT: Respond entirely in the same language as the user's request. "
         "When the request is in Serbian (Latin or Cyrillic), every heading, explanation, list and conclusion must be in Serbian. "
@@ -98,7 +110,7 @@ def _apply_response_language_policy(messages: list[dict[str, Any]]) -> None:
         "AI REFERENCE: RAG stands for Retrieval-Augmented Generation. It retrieves relevant information from an external or private knowledge source and uses that context to ground the generated response. "
         "Never invent a different expansion of RAG. "
         "Address every explicit sub-question, requested explanation and numbered requirement; do not omit parts of a multi-part request. "
-        "For any visible THOUGHT PROCESS section, provide at most two short high-level bullets about approach and checks only. "
+        "For any visible THOUGHT PROCESS section, provide at most three short high-level bullets about approach and checks only. "
         "Never repeat, paraphrase or preview the answer in those bullets; never reveal hidden chain-of-thought."
     )
     system = next((item for item in messages if item.get("role") == "system"), None)
@@ -211,9 +223,23 @@ async def _ollama_chat(
         )
     )
     try:
-        return await _ollama_chat_once(
-            messages, model, temperature, max_tokens, primary_timeout
-        )
+        first = await _ollama_chat_once(messages, model, temperature, max_tokens, primary_timeout)
+        if not _contains_cjk(first[0]) or _contains_cjk(latest_user if (latest_user := next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")) else ""):
+            return first
+        primary_error = ValueError("Model returned CJK characters for a non-Chinese request")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        primary_error = exc
+    print(f"[nexus-api] retrying active model {model!r} once after failed/invalid output: {primary_error}")
+    try:
+        retry_messages = [dict(item) for item in messages]
+        retry_user = next((item for item in reversed(retry_messages) if item.get("role") == "user"), None)
+        if retry_user is not None and isinstance(retry_user.get("content"), str):
+            retry_user["content"] += "\n\nOBAVEZNO: Prethodni pokušaj nije uspeo ili je koristio pogrešno pismo. Odbaci prethodni odgovor i regeneriši ceo odgovor isključivo na jeziku i pismu originalnog korisničkog zahteva. Ne koristi CJK znakove osim ako je korisnik izričito tražio kineski jezik."
+        retry = await _ollama_chat_once(retry_messages, model, temperature, max_tokens, float(os.getenv("MODEL_GATEWAY_PRIMARY_RETRY_TIMEOUT", "90")))
+        latest = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
+        if not _contains_cjk(retry[0]) or _contains_cjk(latest):
+            return retry
+        primary_error = ValueError("Active model retry still returned CJK characters")
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         primary_error = exc
     fallback_model = "Nexus 1 Pulse" if provider == "openai-compatible" else "qwen2.5:3b"
@@ -230,11 +256,9 @@ async def _ollama_chat(
         )
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         print(f"[nexus-api] Qwen fallback failed: {exc}")
-        return (
-            "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed.",
-            0,
-            0,
-        )
+        latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
+        failure = "Generisanje nije uspelo ni nakon automatskih pokušaja. Zahtev nije završen." if re.search(r"[čćžšđČĆŽŠĐ]|\b(sam|smo|su|testirao|testirala|šta|sta|kako|objasni|uradi)\b", latest_user, re.I) else "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed."
+        return (failure, 0, 0)
 
 
 async def _ensure_runtime_model(model: str) -> None:

@@ -39,7 +39,8 @@ def test_gateway_retries_empty_primary_with_qwen(monkeypatch) -> None:
     assert content == "Qwen fallback answer"
     assert usage["completion_tokens"] == 8
     assert calls[0][0:2] == ("gemma3:4b", "Nexus 1 Vector")
-    assert calls[1][0:2] == ("qwen2.5:3b", "Nexus 1 Pulse")
+    assert calls[1][0:2] == ("gemma3:4b", "Nexus 1 Vector")
+    assert calls[2][0:2] == ("qwen2.5:3b", "Nexus 1 Pulse")
 
 
 def test_api_retries_empty_primary_with_direct_qwen(monkeypatch) -> None:
@@ -68,7 +69,7 @@ def test_api_retries_empty_primary_with_direct_qwen(monkeypatch) -> None:
 
     assert content == "Qwen fallback answer"
     assert (prompt_tokens, completion_tokens) == (12, 9)
-    assert calls == ["Nexus 1 Vector", "qwen2.5:3b"]
+    assert calls == ["Nexus 1 Vector", "Nexus 1 Vector"]
 
 
 def test_api_gateway_fallback_uses_pulse_alias(monkeypatch) -> None:
@@ -96,7 +97,7 @@ def test_api_gateway_fallback_uses_pulse_alias(monkeypatch) -> None:
     )
 
     assert content == "Fallback answer"
-    assert calls == ["Nexus 1 Horizon", "Nexus 1 Pulse"]
+    assert calls == ["Nexus 1 Horizon", "Nexus 1 Horizon"]
 
 
 def test_api_language_policy_limits_thought_process_and_locks_language() -> None:
@@ -104,5 +105,5 @@ def test_api_language_policy_limits_thought_process_and_locks_language() -> None
     platform_routes._apply_response_language_policy(messages)
     system = messages[0]["content"]
     assert "same language" in system
-    assert "at most two short high-level bullets" in system
+    assert "at most three short high-level bullets" in system
     assert "Never repeat, paraphrase or preview the answer" in system

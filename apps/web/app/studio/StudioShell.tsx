@@ -10,6 +10,7 @@ type Message = {
   content: string;
   images?: ImageAttachment[];
   files?: DocumentAttachment[];
+  isError?: boolean;
 };
 type RecentSession = {
   id: string;
@@ -302,6 +303,20 @@ function ArtifactPreview({ content }: { content: string }) {
       </div>
     );
   return <div className="artifact-markdown"><MarkdownMessage content={content} /></div>;
+}
+
+function extractFinalAnswer(content: string): string {
+  const answerMatch = content.match(/^### ANSWER\s*\n([\s\S]*)$/im);
+  if (answerMatch) {
+    return answerMatch[1].replace(/^### THOUGHT PROCESS\s*\n[\s\S]*$/im, "").trim();
+  }
+  return content.replace(/^### THOUGHT PROCESS\s*\n[\s\S]*?(?=^### ANSWER\s*$)/im, "").replace(/^### THOUGHT PROCESS\s*\n[\s\S]*$/im, "").trim();
+}
+
+function shouldOpenArtifact(content: string, diagramRequested = false): boolean {
+  if (diagramRequested || /```(?:mermaid|[a-z0-9_+-]+)?\s*\n/i.test(content)) return true;
+  const structured = /^#{1,3}\s+|^\s*(?:[-*]\s+|\d+[.)]\s+)|^\s*\|.+\|/m.test(content);
+  return content.length > 900 && structured;
 }
 
 function AssistantMessage({ content }: { content: string }) {
@@ -966,7 +981,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           setMemoryNotice(
             "Self-correction DPO pair saved to Training Data Vault",
           );
-        saveArtifact("War Room deliverable", answer);
+        saveArtifact("War Room deliverable", extractFinalAnswer(answer));
         return;
       }
       const selectedModel = selectedImages.length
@@ -1109,14 +1124,13 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           return;
         }
       }
-      const opensArtifact = diagramRequested || answer.length > 900 || answer.includes("```");
+      const opensArtifact = shouldOpenArtifact(answer, diagramRequested);
       if (opensArtifact) {
-        const visibleAnswer =
-          "Your deliverable is ready in Live Artifact. The full content is shown in the side panel.";
+        const visibleAnswer = "Deliverable is ready in Live Artifact. The side panel contains the clean final content.";
         setMessages([...next, { role: "assistant", content: visibleAnswer }]);
         saveArtifact(
           diagramRequested ? "Verified diagram" : answer.includes("```") ? "Code artifact" : "Generated document",
-          answer,
+          extractFinalAnswer(answer),
         );
       }
       if (quickMode !== "zero-trace") {
@@ -1139,11 +1153,9 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       }
       await loadRecentSessions();
     } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") {
-        setError("Generation stopped.");
-      } else {
-        setError(e instanceof Error ? e.message : "Chat request failed");
-      }
+      const failure = e instanceof Error && e.name === "AbortError" ? "Generation stopped." : (e instanceof Error ? e.message : "Chat request failed");
+      setError(failure);
+      setMessages([...next, { role: "assistant", content: failure, isError: true }]);
     } finally {
       if (activeRequest.current === controller) activeRequest.current = null;
       setBusy(false);
@@ -1595,6 +1607,10 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
             setActiveSessionId(null);
             setMessages([]);
             setAgentResults([]);
+            setQuickMode("fast");
+            setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? "Nexus 1 Pulse");
+            setFollowUpInstruction("");
+            setArtifact(null);
           }}
         >
           <span>01</span> New chat
@@ -1802,6 +1818,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       ) : null}
                     </div>
                     {message.role === "assistant" &&
+                      !message.isError &&
                       message.content.trim() &&
                       !busy && (
                         <div className="message-followups">
@@ -1862,6 +1879,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                         </div>
                       )}
                     {message.role === "assistant" &&
+                      !message.isError &&
                       message.content.trim() &&
                       !busy && (
                       <div className="message-feedback">
