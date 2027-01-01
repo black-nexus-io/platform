@@ -110,6 +110,64 @@ const USER_ID =
   process.env.NEXT_PUBLIC_DEV_USER_ID ?? "00000000-0000-4000-8000-000000000002";
 const AGENT_ROLES = ["Architect", "Writer", "Critic", "Final Synthesis"];
 
+const PROFESSION_OPTIONS = [
+  "Pravo", "Medicina", "Građevina i arhitektura", "Finansije", "Obrazovanje",
+  "Biznis i trgovina", "Kreativna industrija", "Inženjering", "Nauka",
+  "Svakodnevni život", "AI entuzijasti", "Zanati", "Poljoprivreda",
+  "Ugostiteljstvo", "Javna uprava", "Transport i logistika", "Bezbednost",
+  "Mediji", "Nekretnine", "Sport i fitnes",
+  "Advokat", "Sudija", "Tužilac", "Pravni savetnik", "Notar", "Paralegal",
+  "Lekar opšte prakse", "Hirurg", "Medicinska sestra", "Farmaceut", "Stomatolog",
+  "Fizioterapeut", "Psiholog", "Veterinar", "Medicinski istraživač",
+  "Građevinski inženjer", "Arhitekta", "Geodeta", "Projektant", "Elektroinženjer",
+  "Mašinski inženjer", "Vodoinstalater", "Električar", "Zidar", "Stolar",
+  "Keramičar", "Bravar", "Automehaničar", "Tehničar",
+  "Računovođa", "Finansijski analitičar", "Revizor", "Ekonomista", "Bankar",
+  "Poreski savetnik", "Investicioni analitičar", "Preduzetnik",
+  "Nastavnik", "Profesor", "Vaspitač", "Instruktor", "Istraživač", "Student",
+  "Vlasnik radnje", "Prodavac", "Trgovac", "Menadžer prodaje", "Ugostitelj",
+  "Kuvar", "Frizer", "Kozmetičar", "Zanatlija", "Poljoprivrednik",
+  "Dizajner", "Grafički dizajner", "Fotograf", "Video montažer", "Pisac",
+  "Novinar", "Muzičar", "Umetnik", "Marketing stručnjak", "Prevodilac",
+  "Softverski inženjer", "Web developer", "DevOps inženjer", "Data scientist",
+  "AI istraživač", "Cybersecurity analitičar", "Mrežni inženjer",
+  "Naučnik", "Laboratorijski tehničar", "Ekolog", "Konsultant",
+  "Roditelj", "Organizator domaćinstva", "Freelancer", "AI entuzijasta"
+];
+
+const PROFESSION_GUIDANCE = (profession: string) => {
+  const value = profession.toLowerCase();
+  if (/advokat|sudij|tužil|prav|notar/.test(value))
+    return "LEGAL REVIEW: identify jurisdiction and date; distinguish law from general information; flag uncertainty and conflicts; cite primary legal sources; do not replace licensed legal counsel.";
+  if (/lek|medic|hirurg|farmac|stomat|psiholog|fizioter|veterin/.test(value))
+    return "HEALTHCARE REVIEW: prioritize patient safety, current clinical evidence, scope of practice, contraindications and escalation; do not diagnose or prescribe from incomplete information; identify where licensed clinical judgment is required.";
+  if (/građev|arhitekt|geodet|projekt|inženjer|električar|vodoinstal|zidar|stolar|bravar/.test(value))
+    return "ENGINEERING REVIEW: check applicable local codes, site conditions, units, structural and electrical safety, tolerances, maintainability and inspection requirements; flag calculations requiring a licensed engineer.";
+  if (/račun|finans|ekonom|bank|reviz|porez|invest/.test(value))
+    return "FINANCE REVIEW: state assumptions, currency, time horizon, tax and regulatory dependencies; distinguish estimates from verified figures; identify downside, liquidity and compliance risks.";
+  if (/nastav|profesor|vaspit|instruktor|student/.test(value))
+    return "EDUCATION REVIEW: align with learning objectives, learner level, evidence, accessibility and assessment; explain concepts clearly and avoid fabricated references.";
+  if (/prodav|trgov|radnj|ugost|kuvar|frizer|kozmet|poljopriv|preduzet|menadžer/.test(value))
+    return "OPERATIONS REVIEW: prioritize customer outcomes, practical workflow, stock or capacity, unit economics, local rules, service quality and measurable next steps.";
+  if (/dizajn|fotograf|video|pisac|novinar|muz|umet|marketing|prevod/.test(value))
+    return "CREATIVE REVIEW: assess audience, brief, originality, clarity, accessibility, factual accuracy, usage rights and production constraints.";
+  if (/softver|developer|devops|data|ai |cyber|mrež|tehnič/.test(value))
+    return "TECHNICAL REVIEW: assess correctness, security, privacy, reliability, maintainability, interoperability, testing and operational cost.";
+  return "PRACTICAL REVIEW: use real-world context, safety, applicable local rules, feasibility, cost, time and clear next actions. State assumptions and ask for missing critical facts.";
+};
+
+function professionTasks(profession: string) {
+  const value = profession.toLowerCase();
+  if (/advokat|prav|sudij|notar/.test(value)) return ["Summarise a legal document and flag clauses to verify", "Prepare a jurisdiction-aware case research checklist", "Draft a client update in plain language"];
+  if (/lek|medic|farmac|stomat|psiholog/.test(value)) return ["Summarise clinical literature and evidence limits", "Create a patient-safe appointment checklist", "Organise a non-identifying case note for review"];
+  if (/građev|arhitekt|inženjer|električar|vodoinstal/.test(value)) return ["Review a project brief for risks and missing inputs", "Create a site inspection and safety checklist", "Compare materials, cost assumptions and trade-offs"];
+  if (/račun|finans|ekonom|bank|porez/.test(value)) return ["Analyse a budget and show key assumptions", "Prepare a month-end reconciliation checklist", "Compare scenarios and downside risks"];
+  if (/nastav|profesor|student|vaspit/.test(value)) return ["Build a lesson plan with measurable outcomes", "Explain a difficult concept at the right level", "Create a study plan and self-assessment"];
+  if (/prodav|trgov|radnj|ugost|preduzet|menadžer/.test(value)) return ["Improve a customer journey for a small business", "Review pricing, margin and stock assumptions", "Create a simple daily operations checklist"];
+  if (/dizajn|fotograf|video|pisac|novinar|umet|marketing/.test(value)) return ["Turn a brief into a production-ready creative plan", "Review content for audience fit and originality", "Create a realistic publishing workflow"];
+  return ["Plan a real-world task from brief to delivery", "Review a decision for risks, costs and constraints", "Create a practical checklist for the next workday"];
+}
+
 function MarkdownMessage({ content }: { content: string }) {
   const inline = (value: string) =>
     value.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, index) => {
@@ -312,7 +370,7 @@ function AssistantMessage({ content }: { content: string }) {
 
 export default function HomePage() {
   const [tab, setTab] = useState<
-    "chat" | "agents" | "keys" | "billing" | "memory"
+    "chat" | "agents" | "arena" | "keys" | "docs" | "billing" | "memory"
   >("chat");
   const [sessionToken, setSessionToken] = useState("");
   const [signedInEmail, setSignedInEmail] = useState("");
@@ -362,6 +420,15 @@ export default function HomePage() {
   const [trainingExamples, setTrainingExamples] = useState<TrainingExample[]>(
     [],
   );
+  const [profession, setProfession] = useState("");
+  const [professionDraft, setProfessionDraft] = useState("");
+  const [professionMemoryId, setProfessionMemoryId] = useState("");
+  const [professionSaving, setProfessionSaving] = useState(false);
+  const [arenaPrompt, setArenaPrompt] = useState("");
+  const [arenaBusy, setArenaBusy] = useState(false);
+  const [arenaResults, setArenaResults] = useState<Array<{ model: string; content: string }>>([]);
+  const [arenaWinner, setArenaWinner] = useState("");
+  const [arenaSaved, setArenaSaved] = useState(false);
 
   const [keys, setKeys] = useState<ApiKey[]>([]);
   const [newKey, setNewKey] = useState("");
@@ -478,6 +545,15 @@ export default function HomePage() {
         api("/api/v1/memory/training-dataset"),
       ]);
       setMemoryItems(items ?? []);
+      const savedProfession = (items ?? []).find(
+        (item: MemoryItem) => item.category === "profession",
+      );
+      const savedProfessionValue = savedProfession
+        ? savedProfession.content.replace(/^Profession:\s*/i, "")
+        : "";
+      setProfession(savedProfessionValue);
+      setProfessionDraft(savedProfessionValue);
+      setProfessionMemoryId(savedProfession?.id ?? "");
       setTrainingOptIn(Boolean(preference.enabled));
       setTrainingExamples(dataset.examples ?? []);
     } catch (e) {
@@ -492,6 +568,10 @@ export default function HomePage() {
     setSignedInEmail(window.localStorage.getItem("nexus_user_email") ?? "");
     if (!PRODUCTION_MODE || stored) void loadModels();
   }, [loadModels]);
+
+  useEffect(() => {
+    if (!PRODUCTION_MODE || sessionToken) void loadMemory();
+  }, [loadMemory, sessionToken]);
 
   const loadAgentRuns = useCallback(async () => {
     try {
@@ -635,7 +715,13 @@ export default function HomePage() {
       method: "POST",
       headers,
       cache: "no-store",
-      body: JSON.stringify({ task: taskText, model, max_revisions: 2 }),
+      body: JSON.stringify({
+        task: profession
+          ? taskText + "\n\nPROFESSIONAL CONTEXT: The user's role is " + profession + ". " + PROFESSION_GUIDANCE(profession) + " Apply this review lens without inventing credentials or replacing licensed professional judgment."
+          : taskText,
+        model,
+        max_revisions: 2,
+      }),
     });
     if (!response.ok || !response.body) {
       const failure = await response.json().catch(() => null);
@@ -795,7 +881,14 @@ export default function HomePage() {
         body: JSON.stringify({
           model: selectedModel,
           session_id: activeSessionId,
-          messages: next.slice(-4).map((item, index, list) => {
+          messages: [
+            ...(profession
+              ? [{
+                  role: "system",
+                  content: "PROFESSIONAL CONTEXT: The user's role is " + profession + ". " + PROFESSION_GUIDANCE(profession) + " Tailor terminology, examples, task suggestions and verification criteria to this role. Do not assume the user is licensed or authorized to perform regulated work.",
+                }]
+              : []),
+            ...next.slice(-4).map((item, index, list) => {
             if (index === list.length - 1 && item.images?.length) {
               return {
                 role: item.role,
@@ -809,7 +902,8 @@ export default function HomePage() {
               };
             }
             return { role: item.role, content: item.content };
-          }),
+            }),
+          ],
           temperature: quickMode === "deep" ? 0.25 : 0.7,
           max_tokens:
             quickMode === "fast" ? 512 : quickMode === "deep" ? 1024 : 768,
@@ -915,6 +1009,111 @@ export default function HomePage() {
       setError(e instanceof Error ? e.message : "Chat request failed");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveProfession() {
+    const value = professionDraft.trim().slice(0, 120);
+    if (!value || professionSaving) return;
+    setProfessionSaving(true);
+    setError("");
+    try {
+      const content = "Profession: " + value;
+      const saved = professionMemoryId
+        ? await api("/api/v1/memory/" + professionMemoryId, {
+            method: "PATCH",
+            body: JSON.stringify({ content, category: "profession" }),
+          })
+        : await api("/api/v1/memory", {
+            method: "POST",
+            body: JSON.stringify({ content, category: "profession" }),
+          });
+      setProfession(value);
+      setProfessionDraft(value);
+      setProfessionMemoryId(saved.id);
+      setMemoryItems((current) => [
+        saved,
+        ...current.filter((item) => item.id !== saved.id && item.category !== "profession"),
+      ]);
+      setMemoryNotice("Profession saved to your private account memory.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Profession could not be saved");
+    } finally {
+      setProfessionSaving(false);
+    }
+  }
+
+  async function runArena(event: FormEvent) {
+    event.preventDefault();
+    if (!arenaPrompt.trim() || arenaBusy) return;
+    const pulse = models.find((item) => /pulse/i.test(item.id))?.id;
+    const vector = models.find((item) => /vector/i.test(item.id))?.id;
+    if (!pulse || !vector) {
+      setError("Pulse and Vector must both be available before comparing models.");
+      return;
+    }
+    setArenaBusy(true);
+    setArenaResults([]);
+    setArenaWinner("");
+    setArenaSaved(false);
+    setError("");
+    try {
+      const context = profession
+        ? "Professional context: " + profession + ". " + PROFESSION_GUIDANCE(profession)
+        : "Use a practical, evidence-aware approach and state uncertainty.";
+      const request = (selectedModel: string) =>
+        api("/v1/chat/completions", {
+          method: "POST",
+          body: JSON.stringify({
+            model: selectedModel,
+            messages: [
+              { role: "system", content: context },
+              { role: "user", content: arenaPrompt.trim() },
+            ],
+            temperature: 0.4,
+            max_tokens: 512,
+            stream: false,
+          }),
+        });
+      // Run one local model at a time to avoid loading both model weights concurrently.
+      const pulseResult = await request(pulse);
+      const vectorResult = await request(vector);
+      setArenaResults([
+        { model: pulse, content: pulseResult.choices?.[0]?.message?.content ?? "No response returned." },
+        { model: vector, content: vectorResult.choices?.[0]?.message?.content ?? "No response returned." },
+      ]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Model comparison failed");
+    } finally {
+      setArenaBusy(false);
+    }
+  }
+
+  async function chooseArenaWinner(winnerModel: string) {
+    const chosen = arenaResults.find((item) => item.model === winnerModel);
+    const rejected = arenaResults.find((item) => item.model !== winnerModel);
+    if (!chosen || !rejected) return;
+    setArenaWinner(winnerModel);
+    setArenaSaved(false);
+    if (!trainingOptIn) {
+      setMemoryNotice("Winner selected. Enable Training Data Vault opt-in to save this comparison.");
+      return;
+    }
+    try {
+      await api("/api/v1/memory/training-feedback", {
+        method: "POST",
+        body: JSON.stringify({
+          prompt: arenaPrompt.trim(),
+          chosen: chosen.content,
+          rejected: rejected.content,
+          source: "model_arena",
+        }),
+      });
+      setArenaSaved(true);
+      setMemoryNotice("Preference pair saved to Training Data Vault.");
+      await loadMemory();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Arena preference could not be saved");
     }
   }
 
@@ -1272,7 +1471,7 @@ export default function HomePage() {
             unoptimized
           />
         </a>
-        <div className="sidebar-label">WORKSPACE</div>
+        <div className="sidebar-label">WORKSPACE / EVERY PROFESSION</div>
         <button
           className={`nav-item ${tab === "chat" ? "active" : ""}`}
           onClick={() => {
@@ -1289,6 +1488,21 @@ export default function HomePage() {
           onClick={() => setTab("agents")}
         >
           <span>02</span> Agent teams
+        </button>
+        <button
+          className={"nav-item " + (tab === "arena" ? "active" : "")}
+          onClick={() => setTab("arena")}
+        >
+          <span>03</span> Model Arena
+        </button>
+        <button
+          className={"nav-item " + (tab === "memory" ? "active" : "")}
+          onClick={() => {
+            setTab("memory");
+            void loadMemory();
+          }}
+        >
+          <span>04</span> Personal memory
         </button>
         <div className="recent-sessions">
           <div className="recent-sessions-heading">RECENT SESSIONS</div>
@@ -1332,8 +1546,15 @@ export default function HomePage() {
             void loadKeys();
           }}
         >
-          <span>03</span> API keys
+          <span>05</span> API keys
         </button>
+        <button
+          className={"nav-item " + (tab === "docs" ? "active" : "")}
+          onClick={() => setTab("docs")}
+        >
+          <span>06</span> SDK &amp; API docs
+        </button>
+        <div className="sidebar-label platform-label">ACCOUNT</div>
         <button
           className={`nav-item ${tab === "billing" ? "active" : ""}`}
           onClick={() => {
@@ -1342,16 +1563,7 @@ export default function HomePage() {
             void loadUsage();
           }}
         >
-          <span>04</span> Billing &amp; Usage
-        </button>
-        <button
-          className={`nav-item ${tab === "memory" ? "active" : ""}`}
-          onClick={() => {
-            setTab("memory");
-            void loadMemory();
-          }}
-        >
-          <span>05</span> Memory
+          <span>07</span> Billing &amp; Usage
         </button>
         <div className="sidebar-account">
           <div className="sidebar-account-label">SIGNED IN</div>
@@ -1381,11 +1593,15 @@ export default function HomePage() {
               ? "STUDIO"
               : tab === "agents"
                 ? "WAR ROOM"
-                : tab === "keys"
-                  ? "DEVELOPER API"
-                  : tab === "billing"
-                    ? "BILLING & USAGE"
-                    : "MEMORY"}
+                : tab === "arena"
+                  ? "MODEL ARENA"
+                  : tab === "keys"
+                    ? "DEVELOPER API"
+                    : tab === "docs"
+                      ? "SDK & API DOCS"
+                      : tab === "billing"
+                        ? "BILLING & USAGE"
+                        : "PERSONAL MEMORY"}
           </div>
           <div className="topbar-model">
             <div
@@ -1416,7 +1632,37 @@ export default function HomePage() {
           <div
             className={`chat-workspace ${messages.length ? "has-messages" : ""}`}
           >
+            <section className="profession-strip" aria-label="Professional context">
+              <div className="profession-strip-copy">
+                <span className="eyebrow">UNIVERSAL PROFESSION &amp; ROLE ENGINE</span>
+                <strong>{profession ? "Working context: " + profession : "Set your profession or role"}</strong>
+                <small>Search an industry or role, or enter any exact occupation. Your choice is saved privately and tunes chat, task suggestions and War Room checks.</small>
+              </div>
+              <div className="profession-strip-controls">
+                <input
+                  list="nexus-profession-options"
+                  value={professionDraft}
+                  onChange={(event) => setProfessionDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void saveProfession();
+                    }
+                  }}
+                  placeholder="e.g. Civil engineer, lawyer, shop owner..."
+                  aria-label="Search or enter your profession"
+                  maxLength={120}
+                />
+                <datalist id="nexus-profession-options">
+                  {PROFESSION_OPTIONS.map((item) => <option key={item} value={item} />)}
+                </datalist>
+                <button type="button" onClick={() => void saveProfession()} disabled={professionSaving || !professionDraft.trim()}>
+                  {professionSaving ? "SAVING..." : "SAVE ROLE"}
+                </button>
+              </div>
+            </section>
             {messages.length === 0 ? (
+              <>
               <div className="welcome-block">
                 <p className="eyebrow">YOUR INTELLIGENCE WORKSPACE</p>
                 <h1>
@@ -1429,6 +1675,15 @@ export default function HomePage() {
                   autonomous agent teams.
                 </p>
               </div>
+              <div className="profession-task-suggestions">
+                <span className="field-label">{profession ? "SUGGESTED FOR " + profession.toUpperCase() : "START WITH A REAL-WORLD TASK"}</span>
+                {professionTasks(profession || "everyday life").map((suggestion) => (
+                  <button key={suggestion} type="button" onClick={() => setPrompt(suggestion)}>
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+              </>
             ) : (
               <div className="message-list">
                 {messages.map((message, index) => (
@@ -1895,6 +2150,44 @@ export default function HomePage() {
           </div>
         )}
 
+        {tab === "arena" && (
+          <div className="tool-page arena-page">
+            <div className="tool-heading">
+              <p className="eyebrow">NEXUS / MODEL ARENA</p>
+              <h1>Two models. One question.</h1>
+              <p>Run Pulse and Vector on the same prompt, compare their answers side by side, then select the stronger result. Preference pairs enter your private training vault only when Training Data Vault opt-in is enabled.</p>
+            </div>
+            <form className="arena-form" onSubmit={runArena}>
+              <label className="field-label" htmlFor="arena-prompt">COMPARISON PROMPT</label>
+              <textarea id="arena-prompt" rows={4} value={arenaPrompt} onChange={(event) => setArenaPrompt(event.target.value)} placeholder="Ask both models the same question..." />
+              <div className="arena-form-footer">
+                <span>MODEL EVALUATION / PULSE vs VECTOR</span>
+                <button className="send-button" type="submit" disabled={arenaBusy || !arenaPrompt.trim() || models.length < 2}>
+                  {arenaBusy ? "RUNNING BOTH MODELS..." : "COMPARE MODELS"}
+                </button>
+              </div>
+            </form>
+            {arenaBusy && <div className="arena-running">PULSE AND VECTOR ARE GENERATING</div>}
+            {arenaResults.length > 0 && (
+              <div className="arena-results">
+                {arenaResults.map((result) => (
+                  <article className={"arena-result " + (arenaWinner === result.model ? "winner" : "")} key={result.model}>
+                    <div className="arena-result-head">
+                      <span>{result.model}</span>
+                      <small>{arenaWinner === result.model ? "SELECTED" : "MODEL RESPONSE"}</small>
+                    </div>
+                    <div className="arena-result-content"><AssistantMessage content={result.content} /></div>
+                    <button type="button" className="arena-select" onClick={() => void chooseArenaWinner(result.model)} disabled={Boolean(arenaWinner)}>
+                      {arenaWinner === result.model ? (arenaSaved ? "SAVED TO TRAINING VAULT" : "SELECTED") : "SELECT THIS ANSWER"}
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+            <p className="arena-privacy-note">{trainingOptIn ? "Training opt-in is enabled. Selecting a winner saves a chosen/rejected preference pair." : "Training opt-in is off. You can compare and select answers without storing training data."}</p>
+          </div>
+        )}
+
         {tab === "agents" && (
           <div className="tool-page">
             <div className="tool-heading">
@@ -1903,7 +2196,7 @@ export default function HomePage() {
               <p>
                 Every task passes through Plan, Draft, Critique and Final
                 Synthesis. The Critic can return a weak draft for up to two
-                revisions.
+                revisions. {profession ? "The review lens is adapted for " + profession + "." : "Set a profession in Workspace to apply role-specific review criteria."}
               </p>
             </div>
             <form className="agent-form" onSubmit={runTeam}>
@@ -2124,6 +2417,28 @@ export default function HomePage() {
             )}
           </div>
         )}
+        {tab === "docs" && (
+          <div className="tool-page">
+            <div className="tool-heading">
+              <p className="eyebrow">DEVELOPER / INTEGRATION REFERENCE</p>
+              <h1>Build on BLACK NEXUS.</h1>
+              <p>Technical integration is kept separate from the universal professional workspace. Create an API key in Developer → API keys, then use the OpenAI-compatible endpoint.</p>
+            </div>
+            <section className="developer-doc-card">
+              <span className="field-label">BASE URL</span>
+              <code>https://black-nexus-api.onrender.com/v1</code>
+              <span className="field-label">CHAT COMPLETIONS / CURL</span>
+              <pre>{"curl https://black-nexus-api.onrender.com/v1/chat/completions \\\n  -H \"Authorization: Bearer nx_YOUR_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"model\":\"Nexus 1 Pulse\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}'"}</pre>
+              <span className="field-label">PYTHON / OPENAI SDK</span>
+              <pre>{"from openai import OpenAI\n\nclient = OpenAI(\n    base_url=\"https://black-nexus-api.onrender.com/v1\",\n    api_key=\"nx_YOUR_KEY\",\n)\n\nresponse = client.chat.completions.create(\n    model=\"Nexus 1 Pulse\",\n    messages=[{\"role\": \"user\", \"content\": \"Hello\"}],\n)\nprint(response.choices[0].message.content)"}</pre>
+              <span className="field-label">AVAILABLE MODELS</span>
+              <ul><li>Nexus 1 Pulse — fast execution</li><li>Nexus 1 Vector — deeper analysis and multimodal work</li><li>Nexus 1 Horizon — synthesis and orchestration</li></ul>
+              <span className="field-label">CORE ENDPOINTS</span>
+              <ul><li><code>GET /v1/models</code> — list available models</li><li><code>POST /v1/chat/completions</code> — chat and streaming completions</li><li><code>POST /v1/agents/war-room/stream</code> — multi-agent review</li></ul>
+            </section>
+          </div>
+        )}
+
         {tab === "billing" && (
           <div className="tool-page">
             <div className="tool-heading">
