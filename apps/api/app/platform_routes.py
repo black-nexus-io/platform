@@ -251,9 +251,13 @@ async def _ollama_chat(
                 "240" if provider == "openai-compatible" else "180",
             )
         )
-        return await _ollama_chat_once(
+        fallback_result = await _ollama_chat_once(
             messages, fallback_model, temperature, max_tokens, fallback_timeout
         )
+        latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
+        if _contains_cjk(fallback_result[0]) and not _contains_cjk(latest_user):
+            raise ValueError("Qwen fallback returned CJK characters for a non-Chinese request")
+        return fallback_result
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         print(f"[nexus-api] Qwen fallback failed: {exc}")
         latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")

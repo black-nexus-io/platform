@@ -21,3 +21,24 @@ def test_language_policy_appends_explicit_serbian_instruction_to_user_prompt():
     _apply_response_language_policy(messages)
     assert "OBAVEZNO: Ceo odgovor" in messages[-1]["content"]
     assert "srpskom jeziku (latinica)" in messages[-1]["content"]
+
+
+def test_api_rejects_cjk_from_last_resort_fallback(monkeypatch):
+    import asyncio
+    from app import platform_routes
+
+    calls = []
+
+    async def fake_once(messages, model, temperature, max_tokens, timeout_seconds):
+        calls.append(model)
+        if len(calls) < 3:
+            raise ValueError("generation failed")
+        return "\u4e2d\u6587\u7b54\u6848", 2, 2
+
+    monkeypatch.setattr(platform_routes, "_model_config", lambda: ("http://ollama", "Nexus 1 Pulse", "ollama"))
+    monkeypatch.setattr(platform_routes, "_ollama_chat_once", fake_once)
+    content, _, _ = asyncio.run(platform_routes._ollama_chat(
+        [{"role": "user", "content": "Testirao sam sistem."}], "Nexus 1 Vector", 0.2, 128
+    ))
+    assert "Generisanje nije uspelo" in content
+    assert calls == ["Nexus 1 Vector", "Nexus 1 Vector", "qwen2.5:3b"]
