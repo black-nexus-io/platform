@@ -2148,3 +2148,100 @@ button:disabled {
 }
 .knowledge-license-attestation { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 10px; color: #aaa; font-size: 11px; line-height: 1.6; }
 .knowledge-license-attestation input { margin-top: 3px; accent-color: #eee; }
+
+/* Compact Studio composer and single mode/model control strip */
+.quick-modes {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin: 0 0 10px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid #262626;
+}
+.quick-mode {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 28px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: #888;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .07em;
+    white-space: nowrap;
+    transition: background .15s, border-color .15s, color .15s;
+}
+.quick-mode:hover {
+    border-color: #383838;
+    color: #eee;
+}
+.quick-mode.active {
+    border-color: #555;
+    background: #242424;
+    color: #fff;
+}
+.composer-model-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 30px;
+    padding: 0 9px;
+    border: 1px solid #383838;
+    border-radius: 4px;
+    background: #111;
+    color: #777;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: .1em;
+}
+.composer-model-select select {
+    max-width: 150px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #ddd;
+    font-size: 10px;
+    letter-spacing: 0;
+}
+.composer.compact {
+    padding: 10px 13px 9px;
+}
+.composer.compact textarea {
+    min-height: 48px;
+    max-height: 180px;
+    resize: vertical;
+}
+.composer.compact .composer-attachments {
+    margin-bottom: 7px;
+}
+.composer.compact .composer-footer {
+    padding-top: 7px;
+    border-top: 0;
+}
+.composer.compact .send-button {
+    min-height: 31px;
+}
+@media (max-width: 760px) {
+    .quick-modes {
+        gap: 3px;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 8px;
+    }
+    .quick-mode {
+        flex: 0 0 auto;
+        padding: 0 9px;
+        font-size: 8px;
+    }
+    .composer-model-select {
+        gap: 4px;
+        padding: 0 6px;
+    }
+    .composer-model-select select {
+        max-width: 112px;
+    }
+}

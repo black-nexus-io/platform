@@ -419,6 +419,7 @@ export default function HomePage() {
   const [streamPulse, setStreamPulse] = useState(0);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [prompt, setPrompt] = useState("");
+  const [followUpInstruction, setFollowUpInstruction] = useState("");
   const [task, setTask] = useState("");
 
   const [agentResults, setAgentResults] = useState<AgentResult[]>([]);
@@ -850,7 +851,9 @@ export default function HomePage() {
     const text =
       prompt.trim() ||
       (selectedImages.length ? "Analyze the attached image(s)." : "");
+    const internalFollowUp = followUpInstruction;
     if (!text || busy) return;
+    setFollowUpInstruction("");
     const next = [
       ...messages,
       {
@@ -866,7 +869,10 @@ export default function HomePage() {
     setError("");
     try {
       if (quickMode === "war-room") {
-        const result = await runWarRoomStream(text);
+        const warRoomTask = internalFollowUp
+          ? text + "\n\n[INTERNAL REVIEW INSTRUCTION: " + internalFollowUp + "]"
+          : text;
+        const result = await runWarRoomStream(warRoomTask);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
         const reasoning = answer.match(
@@ -901,11 +907,10 @@ export default function HomePage() {
       }
       const selectedModel = selectedImages.length
         ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
-        : quickMode === "fast"
-          ? (models.find((item) => /pulse/i.test(item.id))?.id ?? model)
-          : quickMode === "deep"
-            ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
-            : model;
+        : model ||
+          (quickMode === "deep"
+            ? (models.find((item) => /vector/i.test(item.id))?.id ?? "")
+            : (models.find((item) => /pulse/i.test(item.id))?.id ?? ""));
       const headers = new Headers({ "Content-Type": "application/json" });
       const token = window.localStorage.getItem("nexus_session");
       if (PRODUCTION_MODE && token)
@@ -928,6 +933,9 @@ export default function HomePage() {
                   role: "system",
                   content: "PROFESSIONAL CONTEXT: The user's role is " + profession + ". " + PROFESSION_GUIDANCE(profession) + " Tailor terminology, examples, task suggestions and verification criteria to this role. Do not assume the user is licensed or authorized to perform regulated work.",
                 }]
+              : []),
+            ...(internalFollowUp
+              ? [{ role: "system", content: "FOLLOW-UP OUTPUT INSTRUCTION: " + internalFollowUp + " Follow the instruction while keeping the user's visible request natural and concise." }]
               : []),
             ...next.slice(-4).map((item, index, list) => {
             if (index === list.length - 1 && item.images?.length) {
@@ -1696,13 +1704,6 @@ export default function HomePage() {
           <span>06</span> API keys
         </button>
         <button
-          className={"nav-item " + (tab === "docs" ? "active" : "")}
-          onClick={() => setTab("docs")}
-        >
-          <span>07</span> SDK &amp; API docs
-        </button>
-        <div className="sidebar-label platform-label">ACCOUNT</div>
-        <button
           className={`nav-item ${tab === "billing" ? "active" : ""}`}
           onClick={() => {
             setTab("billing");
@@ -1710,7 +1711,13 @@ export default function HomePage() {
             void loadUsage();
           }}
         >
-          <span>08</span> Billing &amp; Usage
+          <span>07</span> Billing &amp; Usage
+        </button>
+        <button
+          className={"nav-item " + (tab === "docs" ? "active" : "")}
+          onClick={() => setTab("docs")}
+        >
+          <span>08</span> API Docs
         </button>
         <div className="sidebar-account">
           <div className="sidebar-account-label">SIGNED IN</div>
@@ -1865,9 +1872,8 @@ export default function HomePage() {
                             type="button"
                             onClick={() => {
                               setQuickMode("war-room");
-                              setPrompt(
-                                "Deepen the previous answer in War Room. Challenge its assumptions, identify risks and produce a stronger execution plan.",
-                              );
+                              setPrompt("Please review the previous answer more deeply and give me a stronger, practical plan.");
+                              setFollowUpInstruction("Run a full War Room review. Challenge assumptions, identify missing information and risks, use independent reviewer perspectives, then synthesize an improved execution plan with concrete next steps.");
                               window.setTimeout(
                                 () =>
                                   document
@@ -1883,9 +1889,8 @@ export default function HomePage() {
                             type="button"
                             onClick={() => {
                               setQuickMode("fast");
-                              setPrompt(
-                                "Turn the previous answer into a clear Mermaid flowchart. Return a mermaid code block with labeled nodes and connections.",
-                              );
+                              setPrompt("Please turn the previous answer into a clear visual process diagram.");
+                              setFollowUpInstruction("Return a valid Mermaid flowchart in a fenced mermaid code block. Use concise labeled nodes and directional connections; include a short explanation only if useful.");
                               window.setTimeout(
                                 () =>
                                   document
@@ -1901,9 +1906,8 @@ export default function HomePage() {
                             type="button"
                             onClick={() => {
                               setQuickMode("fast");
-                              setPrompt(
-                                "Extract the key points from the previous answer. Return the essential decisions, facts and next actions as concise bullets.",
-                              );
+                              setPrompt("Please extract the most important points from the previous answer.");
+                              setFollowUpInstruction("Return only the essential decisions, verified facts, open questions and next actions as concise bullets. Preserve important caveats.");
                               window.setTimeout(
                                 () =>
                                   document
@@ -1917,7 +1921,9 @@ export default function HomePage() {
                           </button>
                         </div>
                       )}
-                    {message.role === "assistant" && (
+                    {message.role === "assistant" &&
+                      message.content.trim() &&
+                      !busy && (
                       <div className="message-feedback">
                         <button
                           type="button"
@@ -1964,7 +1970,7 @@ export default function HomePage() {
                 )}
               </div>
             )}
-            <form className="composer" onSubmit={sendChat}>
+            <form className={`composer ${messages.length ? "compact" : ""}`} onSubmit={sendChat}>
               <div
                 className="quick-modes"
                 role="group"
@@ -1983,7 +1989,7 @@ export default function HomePage() {
                     );
                   }}
                 >
-                  FAST <small>Nexus 1 Pulse</small>
+                  FAST
                 </button>
                 <button
                   type="button"
@@ -1998,7 +2004,7 @@ export default function HomePage() {
                     );
                   }}
                 >
-                  DEEP REASONING <small>Nexus 1 Vector</small>
+                  DEEP
                 </button>
                 <button
                   type="button"
@@ -2007,9 +2013,12 @@ export default function HomePage() {
                       ? "quick-mode active"
                       : "quick-mode"
                   }
-                  onClick={() => setQuickMode("war-room")}
+                  onClick={() => {
+                    setQuickMode("war-room");
+                    setModel(models.find((item) => /vector/i.test(item.id))?.id ?? model);
+                  }}
                 >
-                  WAR ROOM <small>4-agent sequence</small>
+                  WAR ROOM
                 </button>
                 <button
                   type="button"
@@ -2018,9 +2027,12 @@ export default function HomePage() {
                       ? "quick-mode active"
                       : "quick-mode"
                   }
-                  onClick={() => setQuickMode("zero-trace")}
+                  onClick={() => {
+                    setQuickMode("zero-trace");
+                    setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? model);
+                  }}
                 >
-                  ZERO-TRACE <small>No memory / training</small>
+                  ZERO-TRACE
                 </button>
               </div>
               {memoryNotice && (
@@ -2092,6 +2104,12 @@ export default function HomePage() {
                     }}
                   />
                 </label>
+                <label className="composer-model-select" aria-label="Select model">
+                  <span>MODEL</span>
+                  <select value={model} onChange={(event) => setModel(event.target.value)}>
+                    {models.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+                  </select>
+                </label>
                 {attachments.map((image) => (
                   <div className="composer-attachment" key={image.dataUrl}>
                     <Image
@@ -2129,6 +2147,7 @@ export default function HomePage() {
                 placeholder="Ask anything. Build something. Solve a problem..."
                 rows={3}
               />
+              {messages.length === 0 && (
               <div className="quick-examples">
                 <div className="quick-examples-heading">START WITH A TASK</div>
                 <div className="quick-examples-grid">
@@ -2192,20 +2211,8 @@ export default function HomePage() {
                   NEXUS
                 </div>
               </div>
+              )}
               <div className="composer-footer">
-                <label className="model-select-label">
-                  MODEL{" "}
-                  <select
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                  >
-                    {models.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.id}
-                      </option>
-                    ))}
-                  </select>
-                </label>
                 <button
                   className="send-button"
                   type="submit"
