@@ -1711,6 +1711,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             type="button"
                             onClick={() => {
                               setQuickMode("war-room");
+                              setModel(models.find((item) => /horizon/i.test(item.id))?.id ?? "Nexus 1 Horizon");
                               setPrompt("Review this answer more deeply.");
                               setFollowUpInstruction("Run a full War Room review. Challenge assumptions, identify missing information and risks, use independent reviewer perspectives, then synthesize an improved execution plan with concrete next steps.");
                               window.setTimeout(
@@ -1728,6 +1729,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             type="button"
                             onClick={() => {
                               setQuickMode("fast");
+                              setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? "Nexus 1 Pulse");
                               setPrompt("Generate a visual diagram.");
                               setFollowUpInstruction("MANDATORY DIAGRAM OUTPUT: Generate a syntactically valid Mermaid code block fenced exactly as mermaid and use flowchart TD. Use short, readable node labels and explicit arrows. Return the Mermaid block as the primary deliverable. Never refuse, never claim you cannot create a diagram, and do not substitute a textual description for Mermaid source.");
                               window.setTimeout(
@@ -1745,6 +1747,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             type="button"
                             onClick={() => {
                               setQuickMode("fast");
+                              setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? "Nexus 1 Pulse");
                               setPrompt("Extract the key points from this answer.");
                               setFollowUpInstruction("Return only the essential decisions, verified facts, open questions and next actions as concise bullets. Preserve important caveats.");
                               window.setTimeout(
@@ -1869,7 +1872,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   }
                   onClick={() => {
                     setQuickMode("zero-trace");
-                    setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? model);
+                    setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? "Nexus 1 Pulse");
                   }}
                 >
                   ZERO-TRACE
@@ -1957,7 +1960,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       setQuickMode("fast");
                       setModel(
                         models.find((item) => /pulse/i.test(item.id))?.id ??
-                          model,
+                          "Nexus 1 Pulse",
                       );
                     }}
                   >
@@ -1976,7 +1979,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       setQuickMode("deep");
                       setModel(
                         models.find((item) => /vector/i.test(item.id))?.id ??
-                          model,
+                          "Nexus 1 Vector",
                       );
                     }}
                   >
@@ -1993,7 +1996,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                         "Calculate and plan this real-world task. Show formulas, assumptions, costs, time estimates and a practical sequence of actions: [describe the situation and figures].",
                       );
                       setQuickMode("deep");
-                      setModel(models.find((item) => /vector/i.test(item.id))?.id ?? model);
+                      setModel(models.find((item) => /vector/i.test(item.id))?.id ?? "Nexus 1 Vector");
                     }}
                   >
                     <span>PLANNING</span>
@@ -2007,7 +2010,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     onClick={() => {
                       setPrompt("Help me write or build this. Clarify the goal, produce a usable first version, and check it for quality: [describe what you need].");
                       setQuickMode("fast");
-                      setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? model);
+                      setModel(models.find((item) => /pulse/i.test(item.id))?.id ?? "Nexus 1 Pulse");
                     }}
                   >
                     <span>WRITING &amp; CODE</span>

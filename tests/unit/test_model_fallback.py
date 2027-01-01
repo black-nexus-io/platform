@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "services" / "model-gateway"))
 sys.path.insert(0, str(ROOT / "apps" / "api"))
 
-import gateway_service
-from app import platform_routes
+import gateway_service  # noqa: E402
+from app import platform_routes  # noqa: E402
 
 
 def test_gateway_retries_empty_primary_with_qwen(monkeypatch) -> None:
