@@ -2742,3 +2742,45 @@ button:disabled {
         max-width: 150px;
     }
 }
+
+
+/* Compact Personal Memory sections and response copy action */
+.memory-section {
+    margin-top: 16px;
+    border: 1px solid #303030;
+    background: #0d0d0d;
+}
+.memory-section > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 54px;
+    padding: 0 18px;
+    color: #e5e5e5;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .035em;
+    cursor: pointer;
+    list-style-position: inside;
+}
+.memory-section[open] > summary {
+    border-bottom: 1px solid #292929;
+}
+.memory-section > .memory-document-upload,
+.memory-section > .memory-create-form,
+.memory-section > .key-list-heading,
+.memory-section > .memory-list,
+.memory-section > .training-vault {
+    margin-left: 16px;
+    margin-right: 16px;
+}
+.memory-section > .memory-document-upload { margin-top: 16px; }
+.memory-section > .training-vault { margin-top: 14px; margin-bottom: 16px; }
+.memory-section > .memory-create-form { margin-top: 14px; }
+.message-copy-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 9px;
+    letter-spacing: .06em;
+}

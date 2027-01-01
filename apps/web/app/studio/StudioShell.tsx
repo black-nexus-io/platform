@@ -1769,6 +1769,16 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       <div className="message-feedback">
                         <button
                           type="button"
+                          className="message-copy-button"
+                          aria-label="Copy response"
+                          title="Copy response"
+                          onClick={() => void navigator.clipboard.writeText(message.content)}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>
+                          COPY
+                        </button>
+                        <button
+                          type="button"
                           aria-label="Approve response and save to training vault"
                           title={
                             trainingOptIn
@@ -2608,6 +2618,8 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 are private to your account and can be edited or deleted.
               </p>
             </div>
+            <details className="memory-section" open>
+              <summary>Stored Context &amp; Files</summary>
             <section className="memory-document-upload">
               <div>
                 <span className="field-label">PRIVATE SOURCE FILES</span>
@@ -2719,6 +2731,9 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 ))}
               </div>
             )}
+            </details>
+            <details className="memory-section" open>
+              <summary>Training Data Opt-In + Export JSONL</summary>
             <section className="training-vault">
               <div className="key-list-heading">
                 <span>TRAINING DATA VAULT</span>
@@ -2783,6 +2798,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 </article>
               ))}
             </section>
+            </details>
           </div>
         )}
       </section>

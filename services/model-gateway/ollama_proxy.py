@@ -1,9 +1,49 @@
 from __future__ import annotations
-import hmac, os
+import asyncio, hmac, os
+from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-app = FastAPI(docs_url=None, redoc_url=None)
+async def _keep_models_warm() -> None:
+    """Refresh every installed Ollama model's residency every four minutes."""
+    interval = max(60, int(os.getenv("OLLAMA_KEEPALIVE_INTERVAL", "240")))
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=5)) as client:
+                response = await client.get(f"{BASE}/api/tags")
+                response.raise_for_status()
+                models = response.json().get("models", [])
+                for item in models:
+                    name = item.get("name") or item.get("model")
+                    if not name:
+                        continue
+                    try:
+                        await client.post(
+                            f"{BASE}/api/generate",
+                            json={"model": name, "prompt": " ", "stream": False,
+                                  "keep_alive": "5m", "options": {"num_predict": 1}},
+                        )
+                    except httpx.HTTPError as exc:
+                        print(f"[ollama-proxy] keep-alive failed for {name}: {exc}")
+        except (httpx.HTTPError, ValueError) as exc:
+            print(f"[ollama-proxy] keep-alive discovery failed: {exc}")
+        await asyncio.sleep(interval)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(_keep_models_warm())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(docs_url=None, redoc_url=None, lifespan=lifespan)
 BASE = os.getenv("OLLAMA_LOCAL_URL", "http://127.0.0.1:11434").rstrip("/")
 def authorize(request: Request):
     expected = os.getenv("OLLAMA_PROXY_TOKEN", "")
