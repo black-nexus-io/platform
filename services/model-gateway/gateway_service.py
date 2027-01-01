@@ -389,6 +389,11 @@ async def _stream_response(
 
 @app.get("/health")
 async def health() -> dict[str, str]:
+    return {"status": "ok", "service": "black-nexus-gateway"}
+
+
+@app.get("/ready")
+async def ready() -> dict[str, str]:
     base, _ = _config()
     try:
         async with httpx.AsyncClient(timeout=3, headers=_upstream_headers()) as client:
@@ -399,6 +404,7 @@ async def health() -> dict[str, str]:
             status_code=503, detail="Self-hosted model runtime unavailable"
         ) from exc
     return {"status": "ready", "provider": "ollama"}
+
 
 
 @app.get("/v1/models")
