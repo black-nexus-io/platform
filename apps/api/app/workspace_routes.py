@@ -28,6 +28,7 @@ class WarRoomRequest(BaseModel):
     task: str = Field(min_length=1, max_length=20_000)
     model: str | None = None
     max_revisions: int = Field(default=2, ge=0, le=2)
+    instructions: str | None = Field(default=None, max_length=6_000)
 
 
 class MemoryCreate(BaseModel):
@@ -163,8 +164,13 @@ async def run_war_room(
         nonlocal input_total, output_total
         phases[index]["status"] = "running"
         _update_run(db, run_id, phases, "running", revision_count=revision_count)
+        review_instructions = (payload.instructions or "").strip()
+        system_prompt = system + (
+            "\n\nADDITIONAL REVIEW INSTRUCTIONS (internal):\n" + review_instructions
+            if review_instructions else ""
+        )
         result, in_tokens, out_tokens = await _ollama_chat(
-            [{"role": "system", "content": system}, {"role": "user", "content": context}],
+            [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
             model,
             0.25,
             900,
@@ -615,8 +621,13 @@ async def stream_war_room(
                 },
             )
             yield yield_event
+            review_instructions = (payload.instructions or "").strip()
+            system_prompt = system + (
+                "\n\nADDITIONAL REVIEW INSTRUCTIONS (internal):\n" + review_instructions
+                if review_instructions else ""
+            )
             result, in_tokens, out_tokens = await _ollama_chat(
-                [{"role": "system", "content": system}, {"role": "user", "content": context}],
+                [{"role": "system", "content": system_prompt}, {"role": "user", "content": context}],
                 model,
                 0.25,
                 900,

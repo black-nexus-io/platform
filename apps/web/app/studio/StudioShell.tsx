@@ -549,7 +549,23 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     setBusy(true);
     setError("");
     try {
-      const session = await api(`/api/v1/sessions/${sessionId}`);
+      let session = await api(`/api/v1/sessions/${sessionId}`);
+      if (session.kind === "war_room" && session.status === "running") {
+        setTab("chat");
+        setMessages([
+          { role: "user", content: session.task },
+          { role: "assistant", content: "War Room is running. Waiting for Final Synthesis..." },
+        ]);
+        const deadline = Date.now() + 10 * 60 * 1000;
+        while (session.status === "running" && Date.now() < deadline) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1200));
+          session = await api(`/api/v1/sessions/${sessionId}`);
+          const phases = Array.isArray(session.phases) ? session.phases : [];
+          setAgentResults(phases.map((phase: { phase: string; status: string; output: string }) => buildAgentResult(phase)));
+        }
+        if (session.status === "running") throw new Error("War Room is still processing. Reopen this session in a moment to view its final output.");
+        if (session.status !== "completed" || !session.final_output) throw new Error("War Room did not produce a final synthesis.");
+      }
       setTab("chat");
       setActiveSessionId(session.kind === "chat" ? session.id : null);
       if (session.kind === "chat") {
@@ -570,7 +586,9 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
             role: "assistant",
             content:
               session.final_output ??
-              "This War Room session has no final output yet.",
+              (session.status === "running"
+                ? "War Room is still running. Reopen this session to receive its final synthesis."
+                : "This War Room session did not produce a final output."),
           },
         ]);
         setAgentResults(
@@ -660,7 +678,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     });
   }
 
-  async function runWarRoomStream(taskText: string, signal?: AbortSignal) {
+  async function runWarRoomStream(taskText: string, signal?: AbortSignal, extraInstructions = "") {
     const headers = new Headers({ "Content-Type": "application/json" });
     const token = window.localStorage.getItem("nexus_session");
     if (PRODUCTION_MODE && token)
@@ -675,7 +693,12 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       cache: "no-store",
       signal,
       body: JSON.stringify({
-        task: taskText + "\n\n" + inferTaskReview(taskText) + " Apply the review lens inferred from the task itself; do not assume the user's occupation, credentials or authority.",
+        task: taskText,
+        instructions: [
+          inferTaskReview(taskText),
+          "Apply the review lens inferred from the task itself; do not assume the user's occupation, credentials or authority.",
+          extraInstructions,
+        ].filter(Boolean).join("\n\n"),
         model,
         max_revisions: 2,
       }),
@@ -701,6 +724,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         duration_ms: number;
       };
     } | null = null;
+    let finalSynthesis: { phase: string; status: string; output: string } | null = null;
     while (true) {
       const { value, done } = await reader.read();
       buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
@@ -747,16 +771,35 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 : item,
             ),
           );
+        } else if (eventName === "phase" && /final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
+          finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
         } else if (eventName === "complete") {
           finalResult = data;
         } else if (eventName === "error") {
           throw new Error(data.detail ?? "War Room failed");
         }
       }
-      if (done) break;
+      if (done) {
+        // Process a final SSE frame even if the server closes without a trailing blank line.
+        if (buffer.trim()) {
+          const eventName = buffer.match(/^event: (.+)$/m)?.[1];
+          const dataLine = buffer.split("\n").find((line) => line.startsWith("data: "));
+          if (eventName && dataLine) {
+            const data = JSON.parse(dataLine.slice(6));
+            if (eventName === "complete") finalResult = data;
+            if (eventName === "phase" && /final synthesis/i.test(String(data.phase ?? "")) && data.status === "completed") {
+              finalSynthesis = { phase: "Final Synthesis", status: "completed", output: String(data.output ?? "") };
+            }
+          }
+        }
+        break;
+      }
     }
-    if (!finalResult)
-      throw new Error("War Room stream ended without a completion event");
+    if (!finalResult && finalSynthesis?.output.trim()) {
+      finalResult = { id: "", status: "completed", final: finalSynthesis.output, phases: [finalSynthesis], revision_count: 0 };
+    }
+    if (!finalResult || !finalResult.final?.trim())
+      throw new Error("War Room finished without a verified Final Synthesis. Please retry the review.");
     return finalResult;
   }
 
@@ -856,10 +899,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     activeRequest.current = controller;
     try {
       if (quickMode === "war-room") {
-        const warRoomTask = internalFollowUp
-          ? text + "\n\n[INTERNAL REVIEW INSTRUCTION: " + internalFollowUp + "]"
-          : text;
-        const result = await runWarRoomStream(warRoomTask, controller.signal);
+        const result = await runWarRoomStream(text, controller.signal, internalFollowUp);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
         const reasoning = answer.match(
