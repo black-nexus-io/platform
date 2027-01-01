@@ -32,20 +32,6 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ??
   "https://black-nexus-api.onrender.com";
 
-const professionShowcases = [
-  { name: "Medicine", role: "Clinicians and care teams", task: "Summarise current evidence for a clinical question and prepare a patient-safe checklist.", review: "Evidence quality · patient safety · contraindications · escalation" },
-  { name: "Law", role: "Lawyers and legal professionals", task: "Review a contract clause, identify ambiguities and prepare jurisdiction-specific research questions.", review: "Jurisdiction · primary sources · dates · legal uncertainty" },
-  { name: "Construction", role: "Engineers, architects and trades", task: "Review a project brief, surface missing site information and create an inspection checklist.", review: "Local codes · units · structural safety · tolerances" },
-  { name: "Finance", role: "Accountants and finance teams", task: "Compare budget scenarios, show assumptions and identify cash-flow risks.", review: "Reconciliation · tax dependencies · liquidity · downside" },
-  { name: "Education", role: "Teachers, professors and students", task: "Build a lesson or study plan with clear learning outcomes and assessment.", review: "Learning objectives · evidence · accessibility · assessment" },
-  { name: "Trade & Retail", role: "Shop owners and sales teams", task: "Improve repeat-customer workflow and review pricing, stock and margins.", review: "Customer outcomes · inventory · unit economics · local rules" },
-  { name: "Crafts", role: "Independent trades and service workers", task: "Turn a customer request into a materials list, quote structure and delivery checklist.", review: "Measurements · materials · safety · workmanship" },
-  { name: "Creative", role: "Artists, designers and media", task: "Turn a creative brief into a production plan matched to a specific audience.", review: "Originality · audience · factual accuracy · usage rights" },
-  { name: "Science", role: "Researchers and laboratory teams", task: "Structure a literature review, compare methods and identify evidence gaps.", review: "Methodology · reproducibility · uncertainty · sources" },
-  { name: "Everyday life", role: "Personal planning and daily decisions", task: "Organise a move, household budget, learning goal or complex personal task.", review: "Practicality · cost · time · safety · next actions" },
-  { name: "AI enthusiasts", role: "Curious users and independent experimenters", task: "Compare model outputs, test prompts and document repeatable experiments.", review: "Reproducibility · model limits · privacy · evaluation" },
-];
-
 const stages = [
   {
     name: "PLAN",
@@ -71,7 +57,7 @@ const stages = [
 
 export default function LandingPage() {
   const [activeStage, setActiveStage] = useState(0);
-  const [activeProfession, setActiveProfession] = useState(0);
+
   return (
     <main className="landing">
       <header className="landing-nav">
@@ -85,7 +71,9 @@ export default function LandingPage() {
         </a>
         <nav className="landing-links" aria-label="Main navigation">
           <a href="#models">Models</a>
-          <a href="#professions">Professions</a>
+          <a href="/studio">Studio</a>
+          <a href="/platform">Platform</a>
+          <a href="#work-examples">Work examples</a>
           <a href="#war-room">War Room</a>
           <a href="#api">Developer API</a>
           <a href="#pricing">Pricing</a>
@@ -129,34 +117,19 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-section profession-showcase" id="professions">
+      <section className="landing-section profession-showcase" id="work-examples">
         <div className="landing-section-head">
-          <span className="landing-index">01 / REAL-WORLD WORK</span>
-          <h2>One workspace.<br /><em>Every profession.</em></h2>
-          <p>BLACK NEXUS adapts to the user's actual role, from regulated professions and skilled trades to business, creative work, research and everyday life. Developers have a separate technical workspace.</p>
+          <span className="landing-index">01 / EVERYDAY WORK</span>
+          <h2>One workspace.<br /><em>Many kinds of work.</em></h2>
+          <p>Describe the outcome you need. BLACK NEXUS infers the task context and adapts its approach automatically, without asking you to choose a profession.</p>
         </div>
-        <div className="profession-demo">
-          <div className="profession-demo-tabs" role="tablist" aria-label="Profession examples">
-            {professionShowcases.map((item, index) => (
-              <button key={item.name} type="button" role="tab" aria-selected={activeProfession === index} className={activeProfession === index ? "active" : ""} onClick={() => setActiveProfession(index)}>
-                {item.name}
-              </button>
-            ))}
-          </div>
-          <article className="profession-demo-detail">
-            <div className="profession-demo-top">
-              <span className="model-number">ROLE / {String(activeProfession + 1).padStart(2, "0")}</span>
-              <span className="console-live"><i /> ROLE CONTEXT ACTIVE</span>
-            </div>
-            <h3>{professionShowcases[activeProfession].name}</h3>
-            <p className="profession-demo-role">{professionShowcases[activeProfession].role}</p>
-            <div className="profession-demo-grid">
-              <div><span className="field-label">EXAMPLE TASK</span><p>{professionShowcases[activeProfession].task}</p></div>
-              <div><span className="field-label">WAR ROOM REVIEW LENS</span><p>{professionShowcases[activeProfession].review}</p></div>
-            </div>
-            <a className="landing-secondary" href="/studio">SET YOUR ROLE IN STUDIO <span>→</span></a>
-          </article>
+        <div className="task-example-grid">
+          <article><span>01 / DOCUMENTS</span><h3>Review a contract</h3><p>Extract obligations, deadlines, unclear clauses and risks that need verification.</p></article>
+          <article><span>02 / RESEARCH</span><h3>Summarise evidence</h3><p>Compare sources, separate findings from assumptions and identify open questions.</p></article>
+          <article><span>03 / PLANNING</span><h3>Calculate and plan</h3><p>Work through budgets, scenarios, timelines and practical next steps.</p></article>
+          <article><span>04 / BUILDING</span><h3>Write or create</h3><p>Draft content, develop code and turn ideas into usable deliverables.</p></article>
         </div>
+        <a className="landing-secondary" href="/studio">OPEN NEXUS STUDIO <span>↗</span></a>
       </section>
 
       <section className="landing-section war-room-section" id="war-room">

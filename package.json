@@ -12,6 +12,7 @@
     "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,yml,yaml}\" README.md .github/PULL_REQUEST_TEMPLATE.md docs/ENGINEERING_CONVENTIONS.md"
   },
   "dependencies": {
+    "mermaid": "^13.0.0",
     "next": "^15.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
