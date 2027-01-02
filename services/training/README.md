@@ -57,3 +57,14 @@ The training script saves:
 - `artifacts/black-nexus-1/training-manifest.json` — dataset counts, base model and export hash reference.
 
 Before deploying the GGUF, run a held-out evaluation for factuality, citation correctness, refusal/safety behavior, language quality, tool use and regression against the unmodified base model. DPO can improve preference alignment but cannot guarantee elimination of hallucinations. Keep the original model available for rollback. Copy the GGUF to the self-hosted Ollama machine and register it with a reviewed Modelfile; do not commit model weights to Git.
+## Free Colab / Kaggle GPU path (0 € target)
+
+Prepare the verified dataset as described above, upload the resulting `prepared/` folder to a free Colab or Kaggle GPU notebook, and select an NVIDIA T4 runtime when available. Run:
+
+```bash
+python train_free_gpu.py --prepared-dir prepared --output artifacts/black-nexus-1
+```
+
+The launcher checks for CUDA, reports the GPU/VRAM, installs Unsloth unless `--skip-install` is supplied, then runs the same verified SFT → DPO → Q4_K_M export pipeline. Its T4-oriented defaults use Qwen2.5 1.5B, sequence length 1024, batch size 1 and gradient accumulation 8. Increase model size or sequence length only after confirming available VRAM.
+
+Free GPU availability, session duration, usage quotas and network access are controlled by Google/Kaggle and are not guaranteed. The launcher makes no paid API or GPU rental calls. If a free GPU is unavailable, it exits with a clear error; it does not silently switch to paid compute. Keep the dataset and model artifact in your own Drive/Kaggle storage because notebook runtimes are temporary.

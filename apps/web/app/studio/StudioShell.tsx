@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { generateOnDevice } from "../../lib/browser-edge-runtime";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 type ImageAttachment = { name: string; type: string; dataUrl: string };
@@ -737,7 +738,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     });
   }
 
-  async function runWarRoomStream(taskText: string, signal?: AbortSignal, extraInstructions = "") {
+  async function runWarRoomStream(taskText: string, signal?: AbortSignal, extraInstructions = "", onFirstEvent?: () => void) {
     const headers = new Headers({ "Content-Type": "application/json" });
     const token = window.localStorage.getItem("nexus_session");
     if (PRODUCTION_MODE && token)
@@ -799,6 +800,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
             .split("\n")
             .find((line) => line.startsWith("data: "));
           if (!eventName || !dataLine) continue;
+          onFirstEvent?.();
           const data = JSON.parse(dataLine.slice(6));
           if (eventName === "phase") {
             if (data.run_id) sessionId = String(data.run_id);
@@ -1016,10 +1018,32 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     setBusy(true);
     setError("");
     const controller = new AbortController();
+    let activeController = controller;
+    let firstTokenTimedOut = false;
+    let firstTokenWatchdog: number | null = null;
     activeRequest.current = controller;
     try {
       if (quickMode === "war-room" && selectedImages.length === 0) {
-        const result = await runWarRoomStream(text, controller.signal, internalFollowUp);
+        const result = await Promise.race([
+          runWarRoomStream(text, controller.signal, internalFollowUp, () => {
+            if (firstTokenWatchdog !== null) {
+              window.clearTimeout(firstTokenWatchdog);
+              firstTokenWatchdog = null;
+            }
+          }),
+          new Promise<never>((_, reject) => {
+            firstTokenWatchdog = window.setTimeout(() => {
+              firstTokenTimedOut = true;
+              controller.abort();
+              reject(new Error("NEXUS runtime did not return a first response within 15 seconds."));
+            }, 15_000);
+          }),
+        ]).finally(() => {
+          if (firstTokenWatchdog !== null) {
+            window.clearTimeout(firstTokenWatchdog);
+            firstTokenWatchdog = null;
+          }
+        });
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
         const hasArtifact = shouldOpenArtifact(answer);
@@ -1060,11 +1084,15 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         headers.set("X-Dev-User-ID", USER_ID);
       }
       if (quickMode === "zero-trace") headers.set("X-Nexus-Zero-Trace", "true");
+      firstTokenWatchdog = window.setTimeout(() => {
+        firstTokenTimedOut = true;
+        controller.abort();
+      }, 15_000);
       const response = await fetch(`${API_BASE}/v1/chat/completions`, {
         method: "POST",
         headers,
         cache: "no-store",
-        signal: controller.signal,
+        signal: activeController.signal,
         body: JSON.stringify({
           model: selectedModel,
           session_id: activeSessionId,
@@ -1150,12 +1178,20 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           }
           const delta = data.choices?.[0]?.delta?.content;
           if (typeof delta === "string" && delta) {
+            if (firstTokenWatchdog !== null) {
+              window.clearTimeout(firstTokenWatchdog);
+              firstTokenWatchdog = null;
+            }
             answer += delta;
             setStreamPulse((value) => value + 1);
             setMessages([...next, { role: "assistant", content: answer }]);
           }
         }
         if (done) break;
+      }
+      if (firstTokenWatchdog !== null) {
+        window.clearTimeout(firstTokenWatchdog);
+        firstTokenWatchdog = null;
       }
       if (streamError) throw new Error(streamError);
       if (streamSessionId) setActiveSessionId(streamSessionId);
@@ -1219,11 +1255,74 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       }
       await loadRecentSessions();
     } catch (e) {
-      const failure = e instanceof Error && e.name === "AbortError" ? "Generation stopped." : (e instanceof Error ? e.message : "Chat request failed");
+      if (firstTokenWatchdog !== null) {
+        window.clearTimeout(firstTokenWatchdog);
+        firstTokenWatchdog = null;
+      }
+      let failure = firstTokenTimedOut
+        ? "NEXUS runtime did not return a first token within 15 seconds."
+        : e instanceof Error && e.name === "AbortError" ? "Generation stopped." : (e instanceof Error ? e.message : "Chat request failed");
+      const canUseBrowserFallback =
+        (!controller.signal.aborted || firstTokenTimedOut) &&
+        selectedImages.length === 0 &&
+        selectedDocuments.length === 0 &&
+        (firstTokenTimedOut || e instanceof TypeError || /runtime unavailable|gateway unavailable/i.test(failure) || failure.includes("(5"));
+      if (canUseBrowserFallback) {
+        try {
+          activeController = firstTokenTimedOut ? new AbortController() : controller;
+          activeRequest.current = activeController;
+          setError("");
+          setMemoryNotice("On-device fallback active - first use may download about 400 MB; server tools are paused until the runtime reconnects.");
+          const previous = next.slice(-5).map((item) => ({
+            role: item.role as "user" | "assistant",
+            content: item.content,
+          }));
+          if (quickMode === "war-room") {
+            const phases = [
+              { name: "Plan", instruction: "PLAN: Break the user's request into a short, ordered plan. Identify uncertainty and missing facts." },
+              { name: "Draft", instruction: "DRAFT: Produce a complete first answer following the plan. Do not invent facts, sources, or tool results." },
+              { name: "Critique", instruction: "CRITIQUE: Identify errors, unsupported claims, omissions, and unclear reasoning in the draft. Give precise corrections." },
+              { name: "Final Synthesis", instruction: "SYNTHESIS: Write the final answer using the plan, draft, and critique. Be accurate, state uncertainty, and do not claim external tools were used." },
+            ];
+            const outputs: string[] = [];
+            const results: AgentResult[] = [];
+            for (const phase of phases) {
+              if (activeController.signal.aborted) throw new DOMException("Generation stopped", "AbortError");
+              results.push({ agent: phase.name, status: "running", output: "Running locally in this browser..." });
+              setAgentResults([...results]);
+              const output = await generateOnDevice(
+                [
+                  { role: "system", content: "You are a stage in BLACK NEXUS's offline, on-device agent workflow. You have no network, external tools, private backend data, or verified live sources. Never pretend otherwise. " + phase.instruction },
+                  { role: "user", content: "Original request:\n" + text + "\n\nPrevious stages:\n" + outputs.join("\n\n") },
+                ],
+                { maxNewTokens: phase.name === "Final Synthesis" ? 512 : 256, signal: activeController.signal },
+              );
+              outputs.push(phase.name + ":\n" + output);
+              results[results.length - 1] = { agent: phase.name, status: "completed", output };
+              setAgentResults([...results]);
+            }
+            setMessages([...next, { role: "assistant", content: outputs[outputs.length - 1].replace(/^Final Synthesis:\n/, "") }]);
+          } else {
+            const answer = await generateOnDevice(
+              [
+                { role: "system", content: "You are BLACK NEXUS running in a lightweight local browser fallback. You have no network, external tools, private backend data, or verified live sources. Answer clearly and accurately. State uncertainty; never fabricate current facts, citations, or actions." },
+                ...previous,
+              ],
+              { maxNewTokens: quickMode === "deep" ? 512 : 384, signal: activeController.signal },
+            );
+            setMessages([...next, { role: "assistant", content: answer }]);
+          }
+          setError("");
+          return;
+        } catch (fallbackError) {
+          failure += " - On-device fallback failed: " + (fallbackError instanceof Error ? fallbackError.message : "model unavailable");
+        }
+      }
       setError(failure);
       setMessages([...next, { role: "assistant", content: failure, isError: true }]);
     } finally {
-      if (activeRequest.current === controller) activeRequest.current = null;
+      if (firstTokenWatchdog !== null) window.clearTimeout(firstTokenWatchdog);
+      if (activeRequest.current === activeController) activeRequest.current = null;
       setBusy(false);
     }
   }
@@ -1730,12 +1829,12 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 <button
                   className="recent-session-delete"
                   type="button"
-                  aria-label={`Delete ${session.title || "session"}`}
+                  aria-label="Delete session"
                   title="Delete session"
                   onClick={() => void deleteRecentSession(session.id)}
                   disabled={busy}
                 >
-                  Ã—
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
                 </button>
               </div>
             ))
