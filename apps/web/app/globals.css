@@ -2968,3 +2968,14 @@ button:disabled {
     height: 6px;
     flex-basis: 6px;
 }
+
+.auth-notice {
+    margin: 16px 0;
+    padding: 12px 14px;
+    border: 1px solid #343434;
+    border-radius: 4px;
+    background: #171717;
+    color: #c7c7c7;
+    font-size: 12px;
+    line-height: 1.5;
+}

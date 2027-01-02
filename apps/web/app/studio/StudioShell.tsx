@@ -431,6 +431,30 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState(false);
   const [error, setError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
+
+  const expireSession = useCallback(() => {
+    window.localStorage.removeItem("nexus_session");
+    window.localStorage.removeItem("nexus_user_email");
+    setSessionToken("");
+    setSignedInEmail("");
+    setModels([]);
+    setModel("");
+    setMessages([]);
+    setAgentResults([]);
+    setRecentSessions([]);
+    setMemoryItems([]);
+    setKeys([]);
+    setUsage(null);
+    setBalance(0);
+    setPlans([]);
+    setActiveSessionId(null);
+    setOnline(false);
+    setBusy(false);
+    setError("");
+    setAuthMode("login");
+    setAuthNotice("Your session has expired. Please sign in again.");
+  }, []);
 
   const api = useCallback(async (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);
@@ -452,10 +476,11 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     });
     const data =
       response.status === 204 ? null : await response.json().catch(() => null);
+    if (PRODUCTION_MODE && response.status === 401) expireSession();
     if (!response.ok)
       throw new Error(data?.detail ?? `Request failed (${response.status})`);
     return data;
-  }, []);
+  }, [expireSession]);
 
   const loadModels = useCallback(async () => {
     try {
@@ -732,6 +757,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         max_revisions: 2,
       }),
     });
+    if (PRODUCTION_MODE && response.status === 401) expireSession();
     if (!response.ok || !response.body) {
       const failure = await response.json().catch(() => null);
       throw new Error(
@@ -926,6 +952,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           method: "POST", headers, body, cache: "no-store",
         });
         const data = await response.json().catch(() => null);
+        if (PRODUCTION_MODE && response.status === 401) expireSession();
         if (!response.ok) throw new Error(data?.detail ?? "Document upload failed");
         uploaded.push({ id: String(data.id), name: documentFile.name });
       }
@@ -1050,6 +1077,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           stream: true,
         }),
       });
+      if (PRODUCTION_MODE && response.status === 401) expireSession();
       if (!response.ok) {
         const data = await response.json().catch(() => null);
         throw new Error(
@@ -1422,6 +1450,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         `${API_BASE}/api/v1/memory/training-export.jsonl`,
         { headers },
       );
+      if (PRODUCTION_MODE && response.status === 401) expireSession();
       if (!response.ok) throw new Error("Training export failed");
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -1491,6 +1520,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       setSignedInEmail(data.user?.email ?? authEmail);
       setSessionToken(data.access_token);
       setError("");
+      setAuthNotice("");
       void loadModels();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Authentication failed");
@@ -1511,6 +1541,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     setBalance(0);
     setPlans([]);
     setError("");
+    setAuthNotice("");
   }
 
   if (PRODUCTION_MODE && !sessionToken) {
@@ -1534,7 +1565,12 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
           <p className="auth-copy">
             Access your private BLACK NEXUS workspace.
           </p>
-          {error && (
+          {authNotice && (
+            <div className="auth-notice" role="status">
+              {authNotice}
+            </div>
+          )}
+          {error && !authNotice && (
             <div className="nexus-error" role="alert">
               {error}
             </div>
