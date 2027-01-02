@@ -206,3 +206,61 @@ def test_image_turns_skip_semantic_cache_and_session_api_selects_images() -> Non
     assert "cache_context = None if has_image_attachments" in source
     assert "content,images,model" in source
     assert "SELECT id,role,content,images,model,created_at FROM chat_messages" in sessions
+
+
+def test_gateway_streams_first_token_without_waiting_for_full_completion(monkeypatch) -> None:
+    async def fake_stream(messages, local_model, model, temperature, max_tokens, stats):
+        stats["prompt_tokens"] = 3
+        stats["completion_tokens"] = 1
+        yield "Hello"
+
+    monkeypatch.setattr(gateway_service, "_stream_once", fake_stream)
+    payload = gateway_service.ChatRequest(
+        model="Nexus 1 Pulse",
+        messages=[gateway_service.Message(role="user", content="Hello")],
+        stream=True,
+    )
+
+    async def collect():
+        return [item async for item in gateway_service._stream_response(payload, "Nexus 1 Pulse", "gemma3:4b")]
+
+    chunks = asyncio.run(collect())
+    assert any('"content": "Hello"' in chunk for chunk in chunks)
+    assert chunks[-1].startswith("data: [DONE]")
+
+
+def test_gateway_first_token_watchdog_uses_bounded_direct_completion(monkeypatch) -> None:
+    monkeypatch.setenv("MODEL_GATEWAY_FIRST_TOKEN_TIMEOUT", "0.01")
+    calls = []
+
+    async def no_first_token(messages, local_model, model, temperature, max_tokens, stats):
+        await asyncio.sleep(0.2)
+        if False:
+            yield ""
+
+    async def direct(messages, local_model, model, temperature, max_tokens, timeout_seconds=None):
+        calls.append(timeout_seconds)
+        return "Fallback response", {"prompt_tokens": 4, "completion_tokens": 3}, []
+
+    monkeypatch.setattr(gateway_service, "_stream_once", no_first_token)
+    monkeypatch.setattr(gateway_service, "_complete_with_tools", direct)
+    payload = gateway_service.ChatRequest(
+        model="Nexus 1 Pulse",
+        messages=[gateway_service.Message(role="user", content="Hello")],
+        stream=True,
+    )
+
+    async def collect():
+        return [item async for item in gateway_service._stream_response(payload, "Nexus 1 Pulse", "gemma3:4b")]
+
+    chunks = asyncio.run(collect())
+    assert calls == [35.0]
+    assert any('"content": "Fallback response"' in chunk for chunk in chunks)
+
+
+def test_api_stream_path_has_first_token_watchdog_and_direct_fallback() -> None:
+    source = (ROOT / "apps" / "api" / "app" / "platform_routes.py").read_text(encoding="utf-8")
+    assert "async def _ollama_chat_stream" in source
+    assert 'NEXUS_FIRST_TOKEN_TIMEOUT", "15"' in source
+    assert "NEXUS_WATCHDOG_FALLBACK_TIMEOUT" in source
+    assert "client.stream(\"POST\", url, json=body)" in source

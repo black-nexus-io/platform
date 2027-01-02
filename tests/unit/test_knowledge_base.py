@@ -22,19 +22,19 @@ def test_plain_text_extraction_and_chunking_preserve_page_metadata() -> None:
     assert all(len(chunk) >= 40 for _, chunk in chunks)
 
 
-def test_training_pipeline_accepts_only_opted_in_verified_sources_and_dpo() -> None:
-    module_path = Path(__file__).parents[2] / "services" / "training" / "train_nexus.py"
-    spec = importlib.util.spec_from_file_location("nexus_training", module_path)
+def test_training_pipeline_requires_verified_sft_and_human_reviewed_dpo() -> None:
+    module_path = Path(__file__).parents[2] / "services" / "training" / "prepare_dataset.py"
+    spec = importlib.util.spec_from_file_location("nexus_prepare_dataset", module_path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
     rows = [
-        {"text": "A verified source excerpt " * 8,
+        {"text": "A verified source excerpt with useful factual detail. " * 8,
          "metadata": {"kind": "verified_source", "source": "manual.pdf", "sha256": "abc",
                       "domain_slug": "law", "jurisdiction": "Montenegro", "license_attested": True,
                       "verified": True, "training_opt_in": True}},
-        {"prompt": "Question", "chosen": "Supported answer", "rejected": "Weak answer",
+        {"prompt": "Question about verified material", "chosen": "Supported answer", "rejected": "Weak answer",
          "metadata": {"kind": "dpo", "training_opt_in": True}},
         {"text": "Unverified content " * 8,
          "metadata": {"kind": "verified_source", "source": "unverified.txt", "sha256": "def",
@@ -43,6 +43,13 @@ def test_training_pipeline_accepts_only_opted_in_verified_sources_and_dpo() -> N
         {"prompt": "No consent", "chosen": "A", "rejected": "B",
          "metadata": {"kind": "dpo", "training_opt_in": False}},
     ]
-    sft, dpo = module.prepare_datasets(rows)
-    assert len(sft) == 1
-    assert len(dpo) == 1
+    splits, review_queue, rejected = module.prepare(rows)
+    assert sum(len(splits[f"sft_{name}"]) for name in ("train", "validation", "test")) == 1
+    assert sum(len(splits[f"dpo_{name}"]) for name in ("train", "validation", "test")) == 0
+    assert len(review_queue) == 1
+    assert rejected["unverified_or_incomplete_source"] == 1
+
+    approved = dict(rows[1])
+    approved["metadata"] = rows[1]["metadata"] | {"verified": True, "reviewed_for_training": True}
+    approved_splits, _, _ = module.prepare([rows[0], approved])
+    assert sum(len(approved_splits[f"dpo_{name}"]) for name in ("train", "validation", "test")) == 1

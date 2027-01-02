@@ -1,27 +1,59 @@
-# BLACK NEXUS model training
+# BLACK NEXUS 1 — offline fine-tuning pipeline
 
-This is an offline, opt-in training pipeline. It does not run inside the production API and never uploads user documents or model weights.
+This is a local/offline training workflow. It does not run inside Render, does not upload user data, and does not automatically publish weights. Use a rented NVIDIA CUDA GPU (RunPod or Colab); this project cannot run QLoRA on the local AMD RX 550.
 
-## Data path
+## 1. Export approved material
 
-1. Upload source documents to Studio → Knowledge Base.
-2. Review extracted text and mark a document **Verified for training** only when you have rights to use it and have checked provenance, edition/date, jurisdiction and accuracy.
-3. Enable Training Data Vault opt-in in Studio → Personal memory. War Room/Arena preference pairs are recorded only while that preference is enabled.
-4. Download `/api/v1/knowledge/training-export.jsonl` while signed in. The endpoint refuses export unless training opt-in is enabled. It includes only verified source chunks and that user's opt-in DPO examples.
-5. Validate without training: `python train_nexus.py --data black-nexus-verified-training.jsonl --dry-run`.
-6. Train on a CUDA machine: install `requirements.txt`, then run the same command without `--dry-run`.
+1. In Studio, enable Training Data Vault opt-in.
+2. Add source documents you have rights to use, confirm their licence, jurisdiction and edition, then mark each one **Verified for training**.
+3. Collect DPO preference pairs through Studio feedback / War Room.
+4. Download the signed-in user's `training-export.jsonl` from the Knowledge Base training export endpoint.
 
-## Model targets
+Only opt-in records are exported. Never include personal data, patient data, confidential material, passwords, API keys, privileged legal material or content whose licence does not permit model training.
 
-- Pulse/Horizon family: Qwen2.5 3B Instruct (default).
-- Vector family: pass a compatible Unsloth Gemma 3 4B Instruct 4-bit model with `--base-model`.
+## 2. Prepare and filter the data
 
-Run a separate adapter job per base model. Do not merge adapters into production until they pass held-out factuality, citation, safety, regression and profession-specific evaluations. The script is a reproducible starting pipeline, not a claim that any model has already been fine-tuned.
+From `services/training`:
 
-## Data quality and privacy gates
+```bash
+python prepare_dataset.py --input black-nexus-verified-training.jsonl --output prepared
+```
 
-- SFT source text is accepted only when metadata marks it verified, license-attested, jurisdiction-tagged and training-opted-in.
-- DPO pairs are accepted only when the user opted in and both chosen/rejected responses are present.
-- Never include patient identifiers, personal data, privileged legal material, confidential company data, copyrighted material without permission, or data whose licence does not allow model training.
-- Keep train/validation/test splits by source document to reduce leakage.
-- Seeded Domain Knowledge Packs are an official-source directory only. They are not a claim that those sites have been crawled, mirrored or ingested. Confirm jurisdiction and current source edition before relying on a reference.
+The preparation step:
+- accepts SFT chunks only when `verified`, `license_attested`, source hash, domain, jurisdiction and explicit opt-in metadata are present;
+- removes duplicates, short chunks, likely emails/phone numbers and obvious secret strings;
+- splits SFT data by source-document hash to reduce train/test leakage;
+- places DPO pairs in `prepared/dpo_review_queue.jsonl` instead of trusting a thumbs-up as proof of factual accuracy.
+
+Review each DPO pair against its source. Keep only examples whose chosen answer is factually grounded and whose rejected answer is demonstrably worse. In the review queue, set both `metadata.verified` and `metadata.reviewed_for_training` to `true` for approved pairs. Do not approve a pair just because it sounds fluent.
+
+Then rerun preparation, passing the reviewed queue:
+
+```bash
+python prepare_dataset.py --input black-nexus-verified-training.jsonl --reviewed-dpo prepared/dpo_review_queue.jsonl --output prepared
+```
+
+The reviewed file replaces raw DPO candidates during this pass, avoiding duplicate shadowing. Check `prepared/manifest.json`; training is intentionally blocked until at least one approved DPO pair exists.
+
+## 3. Train on one NVIDIA GPU
+
+Create a CUDA environment using a current Unsloth-supported PyTorch/CUDA combination, then:
+
+```bash
+pip install -r requirements.txt
+python train_nexus.py --prepared-dir prepared --base-model unsloth/Qwen2.5-3B-Instruct-bnb-4bit --output artifacts/black-nexus-1 --dry-run
+python train_nexus.py --prepared-dir prepared --base-model unsloth/Qwen2.5-3B-Instruct-bnb-4bit --output artifacts/black-nexus-1
+```
+
+Defaults use 4-bit QLoRA, gradient checkpointing, SFT followed by DPO, batch size 1 and gradient accumulation 8. Adjust epochs and sequence length to the rented GPU's memory. GPU rental prices, startup time and total cost vary; a few dollars is not guaranteed.
+
+For a different supported base model, pass its Unsloth model ID with `--base-model`. Fine-tune and evaluate each model family separately; do not assume one adapter is interchangeable across architectures.
+
+## 4. Export and validate
+
+The training script saves:
+- `artifacts/black-nexus-1/adapter/` — LoRA adapter;
+- `artifacts/black-nexus-1/black-nexus-1-q4_k_m.gguf` — merged Q4_K_M GGUF;
+- `artifacts/black-nexus-1/training-manifest.json` — dataset counts, base model and export hash reference.
+
+Before deploying the GGUF, run a held-out evaluation for factuality, citation correctness, refusal/safety behavior, language quality, tool use and regression against the unmodified base model. DPO can improve preference alignment but cannot guarantee elimination of hallucinations. Keep the original model available for rollback. Copy the GGUF to the self-hosted Ollama machine and register it with a reviewed Modelfile; do not commit model weights to Git.

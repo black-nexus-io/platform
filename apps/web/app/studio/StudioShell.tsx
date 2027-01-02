@@ -2007,8 +2007,8 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 {busy && (!messages.length || messages[messages.length - 1]?.role !== "assistant" || !messages[messages.length - 1]?.content.trim()) && (
                   <article className="message assistant thinking-message" aria-live="polite">
                     <div className="message-role thinking-role">
-                      <span>NEXUS</span>
                       <span className="thinking-indicator">
+                        <span className="thinking-brand">NEXUS</span>
                         <span className="thinking-node" aria-hidden="true" />
                         <span>Thinking</span>
                       </span>

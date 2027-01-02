@@ -497,7 +497,7 @@ def _chunk(
 async def _stream_response(
     payload: ChatRequest, model: str, local_model: str
 ) -> AsyncIterator[str]:
-    """Emit SSE chunks only after a complete primary or fallback answer exists."""
+    """Stream local Ollama tokens immediately; bound the first-token wait."""
     identifier = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
     messages = [item.model_dump() for item in payload.messages]
@@ -506,31 +506,108 @@ async def _stream_response(
             "role": "system",
             "content": "You are a helpful BLACK NEXUS assistant. Use available Nexus Tools when they materially improve accuracy. Cite source URLs. Never reveal hidden chain-of-thought.",
         })
-    generation = asyncio.create_task(_complete_with_fallback(
-        messages, local_model, model, payload.temperature, payload.max_tokens
-    ))
-    while not generation.done():
-        try:
-            await asyncio.wait_for(asyncio.shield(generation), timeout=12)
-        except asyncio.TimeoutError:
-            # Keep the SSE connection active during long local model inference.
-            yield ": keep-alive\n\n"
-    content, usage, tool_events = await generation
+    _apply_language_policy(messages)
+    system = next((item for item in messages if item.get("role") == "system"), None)
+    if system:
+        system["content"] += "\nUse Nexus Tools when web research, URL content, exact arithmetic or dataset statistics materially improve accuracy. Cite source URLs."
+
+    stats: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": [], "tool_events": []}
+    stream = _stream_once(
+        messages, local_model, model, payload.temperature, payload.max_tokens, stats
+    )
+    answer_parts: list[str] = []
+    answer_streamed = False
     yield _chunk(identifier, created, model, {"role": "assistant"})
-    for label in tool_events:
+    try:
+        try:
+            first_piece = await asyncio.wait_for(
+                anext(stream), timeout=float(os.getenv("MODEL_GATEWAY_FIRST_TOKEN_TIMEOUT", "15"))
+            )
+        except StopAsyncIteration:
+            first_piece = ""
+        if first_piece:
+            answer_parts.append(first_piece)
+            yield _chunk(identifier, created, model, {"content": first_piece})
+            answer_streamed = True
+        async for piece in stream:
+            if piece:
+                answer_parts.append(piece)
+                yield _chunk(identifier, created, model, {"content": piece})
+                answer_streamed = True
+    except asyncio.TimeoutError:
+        await stream.aclose()
+        print("[model-gateway] first-token watchdog fired; switching to one bounded direct completion")
+        try:
+            content, usage, tool_events = await _complete_with_tools(
+                messages, local_model, model, payload.temperature, payload.max_tokens,
+                timeout_seconds=float(os.getenv("MODEL_GATEWAY_WATCHDOG_FALLBACK_TIMEOUT", "35")),
+            )
+            answer_parts = [content]
+            stats["prompt_tokens"] = usage["prompt_tokens"]
+            stats["completion_tokens"] = usage["completion_tokens"]
+            stats["tool_events"] = tool_events
+        except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+            print(f"[model-gateway] bounded direct completion failed: {exc}")
+            answer_parts = ["NEXUS could not reach the local model runtime. Check the Ollama tunnel and retry."]
+    except (HTTPException, httpx.HTTPError, ValueError, TypeError) as exc:
+        await stream.aclose()
+        if answer_streamed:
+            print(f"[model-gateway] stream interrupted after first token: {exc}")
+            yield _chunk(
+                identifier, created, model,
+                {"content": "\\n\\nThe response stream was interrupted. Please retry."},
+            )
+            answer_parts = []
+        else:
+            print(f"[model-gateway] live stream failed; attempting one bounded direct completion: {exc}")
+            try:
+                content, usage, tool_events = await _complete_with_tools(
+                    messages, local_model, model, payload.temperature, payload.max_tokens,
+                    timeout_seconds=float(os.getenv("MODEL_GATEWAY_WATCHDOG_FALLBACK_TIMEOUT", "35")),
+                )
+                answer_parts = [content]
+                stats["prompt_tokens"] = usage["prompt_tokens"]
+                stats["completion_tokens"] = usage["completion_tokens"]
+                stats["tool_events"] = tool_events
+            except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):
+                answer_parts = ["NEXUS could not reach the local model runtime. Check the Ollama tunnel and retry."]
+
+    if stats.get("tool_calls") and not answer_streamed:
+        try:
+            content, usage, tool_events = await _complete_with_tools(
+                messages, local_model, model, payload.temperature, payload.max_tokens,
+                timeout_seconds=float(os.getenv("MODEL_GATEWAY_TOOL_TIMEOUT", "45")),
+            )
+            answer_parts = [content]
+            stats["prompt_tokens"] = usage["prompt_tokens"]
+            stats["completion_tokens"] = usage["completion_tokens"]
+            stats["tool_events"] = tool_events
+        except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+            print(f"[model-gateway] tool completion failed: {exc}")
+            if not answer_parts:
+                answer_parts = ["The requested tool operation could not be completed. Please retry."]
+
+    for label in dict.fromkeys(stats.get("tool_events", [])):
         yield _chunk(identifier, created, model, {"content": f"\n[TOOL: {label}]\n"})
-    for offset in range(0, len(content), 72):
-        yield _chunk(identifier, created, model, {"content": content[offset:offset + 72]})
+    if not answer_parts:
+        answer_parts = ["The local model returned an empty response. Please retry."]
+    if not stats.get("completion_tokens"):
+        stats["completion_tokens"] = max(1, sum(len(part.split()) for part in answer_parts))
+    if not answer_streamed:
+        for part in answer_parts:
+            if part:
+                yield _chunk(identifier, created, model, {"content": part})
+    prompt_tokens = int(stats.get("prompt_tokens", 0))
+    completion_tokens = int(stats.get("completion_tokens", 0))
     yield _chunk(
         identifier, created, model, {}, "stop",
         {"usage": {
-            "prompt_tokens": usage["prompt_tokens"],
-            "completion_tokens": usage["completion_tokens"],
-            "total_tokens": usage["prompt_tokens"] + usage["completion_tokens"],
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
         }},
     )
     yield "data: [DONE]\n\n"
-
 
 @app.get("/health")
 async def health() -> dict[str, str]:
@@ -606,13 +683,20 @@ async def chat(payload: ChatRequest) -> Any:
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-    content, usage, tool_events = await _complete_with_fallback(
-        messages,
-        local_model,
-        model,
-        payload.temperature,
-        payload.max_tokens,
-    )
+    try:
+        content, usage, tool_events = await _complete_with_tools(
+            messages,
+            local_model,
+            model,
+            payload.temperature,
+            payload.max_tokens,
+            timeout_seconds=float(os.getenv("MODEL_GATEWAY_DIRECT_TIMEOUT", "35")),
+        )
+    except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The local model did not respond within the direct-completion limit. Check the Ollama tunnel and retry.",
+        ) from exc
     if tool_events:
         content = "".join(f"[TOOL: {label}]\n" for label in tool_events) + content
     return {

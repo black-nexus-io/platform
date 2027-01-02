@@ -288,6 +288,79 @@ async def _ollama_chat_once(
     return content, prompt_tokens, completion_tokens
 
 
+async def _ollama_chat_stream(
+    messages: list[dict[str, Any]],
+    model: str,
+    temperature: float,
+    max_tokens: int,
+    stats: dict[str, int],
+):
+    """Yield text deltas from the configured local Ollama or OpenAI-compatible gateway."""
+    base_url, _, provider = _model_config()
+    runtime_model = model if provider == "openai-compatible" else _resolve_model(model, messages)
+    if provider == "openai-compatible":
+        url = f"{base_url}/v1/chat/completions"
+        body = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+    else:
+        url = f"{base_url}/api/chat"
+        body = {
+            "model": runtime_model,
+            "messages": _ollama_native_messages(messages),
+            "stream": True,
+            "keep_alive": -1,
+            "options": {
+                "temperature": min(temperature, {"Nexus 1 Pulse": 0.25, "Nexus 1 Vector": 0.35, "Nexus 1 Horizon": 0.45}.get(model, 0.35)),
+                "num_predict": min(max_tokens, {"Nexus 1 Pulse": 256, "Nexus 1 Vector": 768, "Nexus 1 Horizon": 1024}.get(model, 512)),
+                "repeat_penalty": 1.12,
+                "num_ctx": 4096,
+            },
+        }
+
+    timeout = httpx.Timeout(float(os.getenv("MODEL_GATEWAY_TIMEOUT", "180")), connect=10)
+    async with httpx.AsyncClient(timeout=timeout, headers=_model_headers(provider)) as client:
+        async with client.stream("POST", url, json=body) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                if provider == "openai-compatible":
+                    if not line.startswith("data:"):
+                        continue
+                    raw = line[5:].strip()
+                    if raw == "[DONE]":
+                        break
+                    try:
+                        item = json.loads(raw)
+                    except json.JSONDecodeError:
+                        continue
+                    usage = item.get("usage") or {}
+                    stats["prompt_tokens"] = int(usage.get("prompt_tokens", stats.get("prompt_tokens", 0)))
+                    stats["completion_tokens"] = int(usage.get("completion_tokens", stats.get("completion_tokens", 0)))
+                    choices = item.get("choices") or []
+                    delta = choices[0].get("delta", {}) if choices else {}
+                    piece = delta.get("content")
+                    if isinstance(piece, str) and piece:
+                        yield piece
+                else:
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    piece = item.get("message", {}).get("content")
+                    if isinstance(piece, str) and piece:
+                        yield piece
+                    stats["prompt_tokens"] = int(item.get("prompt_eval_count", stats.get("prompt_tokens", 0)))
+                    stats["completion_tokens"] = int(item.get("eval_count", stats.get("completion_tokens", 0)))
+                    if item.get("done"):
+                        break
+
 async def _ollama_chat(
     messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int
 ) -> tuple[str, int, int]:
@@ -499,27 +572,82 @@ async def _stream_chat_response(
             + json.dumps({"session_id": str(session_id) if session_id else None})
             + "\n\n"
         )
+        answer_streamed = False
         try:
             if cache_context and cache_context.get("cached_response") is not None:
                 answer = str(cache_context["cached_response"])
                 prompt_tokens = completion_tokens = 0
             else:
-                generation = asyncio.create_task(_ollama_chat(
-                    messages, model, payload.temperature, payload.max_tokens
-                ))
-                while not generation.done():
+                stream_stats = {"prompt_tokens": 0, "completion_tokens": 0}
+                stream = _ollama_chat_stream(
+                    messages, model, payload.temperature, payload.max_tokens, stream_stats
+                )
+                answer_parts: list[str] = []
+                stream_id = "chatcmpl-" + uuid.uuid4().hex
+                stream_created = int(time.time())
+
+                async def emit_piece(piece: str) -> str:
+                    chunk = {
+                        "id": stream_id,
+                        "object": "chat.completion.chunk",
+                        "created": stream_created,
+                        "model": model,
+                        "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
+                    }
+                    return "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
+
+                try:
                     try:
-                        await asyncio.wait_for(asyncio.shield(generation), timeout=12)
-                    except asyncio.TimeoutError:
-                        # SSE comment keeps Render/proxies from treating a long inference as idle.
-                        yield ": keep-alive\n\n"
-                answer, prompt_tokens, completion_tokens = await generation
+                        first_piece = await asyncio.wait_for(
+                            anext(stream),
+                            timeout=float(os.getenv("NEXUS_FIRST_TOKEN_TIMEOUT", "15")),
+                        )
+                    except StopAsyncIteration:
+                        first_piece = ""
+                    if first_piece:
+                        answer_parts.append(first_piece)
+                        yield await emit_piece(first_piece)
+                        answer_streamed = True
+                    async for piece in stream:
+                        if piece:
+                            answer_parts.append(piece)
+                            yield await emit_piece(piece)
+                            answer_streamed = True
+                    answer = "".join(answer_parts)
+                    prompt_tokens = int(stream_stats["prompt_tokens"])
+                    completion_tokens = int(stream_stats["completion_tokens"])
+                except (asyncio.TimeoutError, httpx.HTTPError, HTTPException, ValueError, TypeError) as exc:
+                    await stream.aclose()
+                    if answer_parts:
+                        raise HTTPException(
+                            status_code=503,
+                            detail="The model stream stopped after its first token. Retry the request.",
+                        ) from exc
+                    print(f"[nexus-api] first-token watchdog/failure; trying one bounded direct completion: {exc}")
+                    answer, prompt_tokens, completion_tokens = await _ollama_chat_once(
+                        messages, model, payload.temperature, payload.max_tokens,
+                        float(os.getenv("NEXUS_WATCHDOG_FALLBACK_TIMEOUT", "45")),
+                    )
+                    if answer.strip():
+                        answer_parts = [answer]
+                        yield await emit_piece(answer)
+                        answer_streamed = True
+                if not answer_parts or not "".join(answer_parts).strip():
+                    answer, prompt_tokens, completion_tokens = await _ollama_chat_once(
+                        messages, model, payload.temperature, payload.max_tokens,
+                        float(os.getenv("NEXUS_WATCHDOG_FALLBACK_TIMEOUT", "45")),
+                    )
+                    answer_parts = [answer]
+                    yield await emit_piece(answer)
+                    answer_streamed = True
+                answer = "".join(answer_parts)
                 if not zero_trace:
                     _store_semantic_cache(db, access, model, cache_context, answer)
             if not answer.strip():
                 raise HTTPException(status_code=502, detail="NEXUS fallback returned an empty response")
-            for offset in range(0, len(answer), 72):
-                chunk = {
+            if not answer_streamed:
+                for offset in range(0, len(answer), 72):
+                    chunk = {
                     "id": "chatcmpl-" + uuid.uuid4().hex,
                     "object": "chat.completion.chunk",
                     "created": int(time.time()),
@@ -530,7 +658,7 @@ async def _stream_chat_response(
                         "finish_reason": None,
                     }],
                 }
-                yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
+                    yield "data: " + json.dumps(chunk, ensure_ascii=False) + "\n\n"
             yield (
                 "data: "
                 + json.dumps({
