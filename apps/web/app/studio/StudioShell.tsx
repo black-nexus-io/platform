@@ -128,11 +128,12 @@ type Usage = {
   billing_enabled: boolean;
 };
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010";
 const PRODUCTION_MODE =
   process.env.NODE_ENV === "production" &&
   process.env.NEXT_PUBLIC_APP_ENV !== "development";
+const API_BASE = PRODUCTION_MODE
+  ? ""
+  : process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010";
 const TENANT_ID =
   process.env.NEXT_PUBLIC_TENANT_ID ?? "00000000-0000-4000-8000-000000000001";
 const USER_ID =
