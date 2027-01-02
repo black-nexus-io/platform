@@ -3112,3 +3112,169 @@ button:disabled {
     margin: 0;
     letter-spacing: .04em;
 }
+
+/* BLACK NEXUS Studio: quiet, single-row composer */
+.quick-modes,
+.quick-examples {
+  display: none !important;
+}
+.composer {
+  padding: 10px 12px;
+  border: 1px solid #343434;
+  border-radius: 15px;
+  background: #141414;
+  box-shadow: 0 14px 44px #0006;
+}
+.composer-attachments:empty {
+  display: none;
+}
+.composer-attachments {
+  margin: 0 0 8px;
+  gap: 9px;
+}
+.composer-input-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.composer-attach-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border: 1px solid #393939;
+  border-radius: 50%;
+  background: #1c1c1c;
+  color: #d0d0d0;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+.composer-attach-icon:hover {
+  border-color: #777;
+  background: #252525;
+  color: #fff;
+}
+.composer-attach-icon input {
+  display: none;
+}
+.composer-input-row textarea,
+.composer.compact .composer-input-row textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 160px;
+  padding: 7px 0;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #f1f1f1;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.composer-input-row textarea::placeholder {
+  color: #777;
+}
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #292929;
+}
+.composer-model-select {
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #343434;
+  border-radius: 999px;
+  background: #191919;
+  color: #ddd;
+  letter-spacing: 0;
+}
+.composer-model-select select {
+  max-width: 120px;
+  color: #e8e8e8;
+  font-size: 11px;
+  font-weight: 600;
+}
+.composer-footer-actions .send-button {
+  min-width: 68px;
+  min-height: 30px;
+  padding: 0 13px;
+  border: 1px solid #e7e7e7;
+  border-radius: 999px;
+  background: #e7e7e7;
+  color: #111;
+  font-size: 9px;
+  letter-spacing: .04em;
+}
+.composer.compact .composer-footer {
+  padding-top: 8px;
+}
+.composer-attachment {
+  width: 62px;
+  height: 48px;
+}
+@media (max-width: 760px) {
+  .composer {
+    padding: 9px;
+    border-radius: 13px;
+  }
+  .composer-model-select select {
+    max-width: 100px;
+  }
+  .composer-input-row {
+    gap: 8px;
+  }
+}
+
+.composer-input-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+}
+.composer-input-row .composer-model-select {
+  justify-self: end;
+  white-space: nowrap;
+}
+.composer-input-row .composer-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.composer-input-row .send-button {
+  min-width: 62px;
+  min-height: 32px;
+  border-radius: 999px;
+}
+.composer-input-row .stop-button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #555;
+  border-radius: 999px;
+  background: #222;
+  color: #eee;
+  font-size: 9px;
+}
+@media (max-width: 760px) {
+  .composer-input-row {
+    grid-template-columns: 32px minmax(0, 1fr) auto auto;
+    gap: 7px;
+  }
+  .composer-input-row .composer-model-select {
+    padding: 0 6px;
+  }
+  .composer-input-row .composer-model-select select {
+    max-width: 78px;
+  }
+  .composer-input-row .send-button {
+    min-width: 52px;
+    padding: 0 9px;
+  }
+}

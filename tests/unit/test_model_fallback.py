@@ -117,6 +117,19 @@ def test_gateway_routes_vector_horizon_and_bhs_to_gemma() -> None:
     assert set(platform_routes.MODEL_ALIASES.values()) == {"gemma3:4b"}
 
 
+def test_api_routes_vector_code_to_qwen_but_keeps_images_on_gemma() -> None:
+    code = [{"role": "user", "content": "Write Python code to parse this JSON file."}]
+    image = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Review the Python code in this screenshot."},
+            {"type": "image_url", "image_url": {"url": "data:image/webp;base64,Y2F0"}},
+        ],
+    }]
+    assert platform_routes._resolve_model("Nexus 1 Vector", code) == "qwen2.5-coder:3b"
+    assert platform_routes._resolve_model("Nexus 1 Vector", image) == "gemma3:4b"
+
+
 def test_ollama_keepalive_defaults_to_one_model_for_low_ram() -> None:
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / "services" / "model-gateway" / "ollama_proxy.py").read_text(encoding="utf-8")

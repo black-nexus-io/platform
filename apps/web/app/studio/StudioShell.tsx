@@ -72,21 +72,21 @@ function cleanAgentOutput(content: string): string {
 function modelProfile(modelId: string) {
   if (/pulse/i.test(modelId)) {
     return {
-      name: "Nexus 1 Pulse",
+      name: "Pulse",
       short: "Speed, clarity & live tools",
       description: "Fast execution, clear answers and responsive use of live tools.",
     };
   }
   if (/vector/i.test(modelId)) {
     return {
-      name: "Nexus 1 Vector",
+      name: "Vector",
       short: "Deep analysis, code & reasoning",
       description: "Deeper analysis, code generation and complex multi-step reasoning.",
     };
   }
   if (/horizon/i.test(modelId)) {
     return {
-      name: "Nexus 1 Horizon",
+      name: "Horizon",
       short: "Agent coordination & self-critique",
       description: "Coordinates multiple agents and applies rigorous self-critique before synthesis.",
     };
@@ -904,9 +904,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     return finalResult;
   }
 
-  async function uploadDocuments(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
+  async function uploadFiles(files: File[]) {
     if (!files.length) return;
     const imageFiles = files.filter((item) =>
       ["image/png", "image/jpeg", "image/webp"].includes(item.type),
@@ -923,18 +921,32 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     }
     const validImages = imageFiles.filter((item) => item.size <= 8 * 1024 * 1024);
     try {
-      const imageItems = await Promise.all(validImages.map((imageFile) =>
-        new Promise<ImageAttachment>((resolve, reject) => {
+      const imageItems = await Promise.all(validImages.map(async (imageFile) => {
+        const bitmap = await createImageBitmap(imageFile);
+        const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) {
+          bitmap.close();
+          throw new Error("Image optimization is unavailable in this browser.");
+        }
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        const webp = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.78));
+        const optimized = webp?.type === "image/webp"
+          ? webp
+          : await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.78));
+        if (!optimized) throw new Error("Unable to optimize image.");
+        const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
-          reader.onload = () => resolve({
-            name: imageFile.name,
-            type: imageFile.type,
-            dataUrl: String(reader.result),
-          });
-          reader.onerror = () => reject(new Error("Unable to read image"));
-          reader.readAsDataURL(imageFile);
-        }),
-      ));
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Unable to read optimized image"));
+          reader.readAsDataURL(optimized);
+        });
+        return { name: imageFile.name, type: optimized.type, dataUrl };
+      }));
       if (imageItems.length) setAttachments((current) => [...current, ...imageItems].slice(0, 4));
       if (!documentFiles.length) return;
       setUploadingDocuments(true);
@@ -969,6 +981,12 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     }
   }
 
+  function uploadDocuments(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    void uploadFiles(files);
+  }
+
   async function sendChat(event: FormEvent) {
     event.preventDefault();
     const selectedImages = attachments;
@@ -1000,7 +1018,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
     const controller = new AbortController();
     activeRequest.current = controller;
     try {
-      if (quickMode === "war-room") {
+      if (quickMode === "war-room" && selectedImages.length === 0) {
         const result = await runWarRoomStream(text, controller.signal, internalFollowUp);
         const answer =
           result.final ?? "The agent team returned no final synthesis.";
@@ -1029,12 +1047,10 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         }
         return;
       }
-      const selectedModel = selectedImages.length
-        ? (models.find((item) => /vector/i.test(item.id))?.id ?? model)
-        : model ||
-          (quickMode === "deep"
-            ? (models.find((item) => /vector/i.test(item.id))?.id ?? "")
-            : (models.find((item) => /pulse/i.test(item.id))?.id ?? ""));
+      const selectedModel = model ||
+        (quickMode === "deep"
+          ? (models.find((item) => /vector/i.test(item.id))?.id ?? "")
+          : (models.find((item) => /pulse/i.test(item.id))?.id ?? ""));
       const headers = new Headers({ "Content-Type": "application/json" });
       const token = window.localStorage.getItem("nexus_session");
       if (PRODUCTION_MODE && token)
@@ -2002,7 +2018,18 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 <div ref={messageEndRef} />
               </div>
             )}
-            <form className={`composer ${messages.length ? "compact" : ""}`} onSubmit={sendChat}>
+            <form
+              className={`composer ${messages.length ? "compact" : ""}`}
+              onSubmit={sendChat}
+              onDragOver={(event) => {
+                if (Array.from(event.dataTransfer.types).includes("Files")) event.preventDefault();
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer.files.length) return;
+                event.preventDefault();
+                void uploadFiles(Array.from(event.dataTransfer.files));
+              }}
+            >
               <div
                 className="quick-modes"
                 role="group"
@@ -2085,16 +2112,6 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 </div>
               )}
               <div className="composer-attachments">
-                <label className="upload-image-button upload-document-button">
-                  {uploadingDocuments ? "UPLOADING..." : "+ ATTACH"}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,.pdf,.docx,.txt,.md,.py,.sql,.csv"
-                    multiple
-                    disabled={uploadingDocuments || busy}
-                    onChange={(event) => void uploadDocuments(event)}
-                  />
-                </label>
                 {attachedDocuments.map((file) => (
                   <span className="composer-file-chip" key={file.id}>{file.name}</span>
                 ))}
@@ -2121,18 +2138,58 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   </div>
                 ))}
               </div>
-              <textarea
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder="Ask anything. Build something. Solve a problem..."
-                rows={3}
-              />
+              <div className="composer-input-row">
+                <label className="composer-attach-icon" title="Add an image or file" aria-label="Add an image or file">
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,.pdf,.docx,.txt,.md,.py,.sql,.csv"
+                    multiple
+                    disabled={uploadingDocuments || busy}
+                    onChange={uploadDocuments}
+                  />
+                </label>
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder="Ask anything..."
+                  rows={1}
+                />
+                <label className="composer-model-select" aria-label="Select model">
+                  <select value={model} onChange={(event) => {
+                    const nextModel = event.target.value;
+                    setModel(nextModel);
+                    setQuickMode(/horizon/i.test(nextModel) ? "war-room" : /vector/i.test(nextModel) ? "deep" : "fast");
+                  }}>
+                    {models.map((item) => {
+                      const profile = modelProfile(item.id);
+                      return <option key={item.id} value={item.id}>{profile.name}</option>;
+                    })}
+                    {!models.some((item) => item.id === model) && model && <option value={model}>{model}</option>}
+                  </select>
+                </label>
+                <div className="composer-footer-actions">
+                  {busy ? (
+                    <button className="stop-button" type="button" onClick={stopGeneration}>STOP</button>
+                  ) : (
+                    <button
+                      className="send-button"
+                      type="submit"
+                      disabled={uploadingDocuments || (!prompt.trim() && attachments.length === 0 && attachedDocuments.length === 0)}
+                    >
+                      SEND
+                    </button>
+                  )}
+                </div>
+              </div>
               {messages.length === 0 && (
               <div className="quick-examples">
                 <div className="quick-examples-heading">START WITH A TASK</div>
@@ -2212,36 +2269,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 </div>
               </div>
               )}
-              <div className="composer-footer">
-                <label className="composer-model-select" aria-label="Select model">
-                  <span>MODEL</span>
-                  <select value={model} onChange={(event) => setModel(event.target.value)}>
-                    {models.map((item) => {
-                      const profile = modelProfile(item.id);
-                      return <option key={item.id} value={item.id}>{profile.name}</option>;
-                    })}
-                    {!models.some((item) => item.id === model) && model && <option value={model}>{model}</option>}
-                  </select>
-                </label>
-                <div className="composer-footer-actions">
-                  {busy && (
-                    <button className="stop-button" type="button" onClick={stopGeneration}>
-                      STOP
-                    </button>
-                  )}
-                  {!busy && (
-                    <button
-                      className="send-button"
-                      type="submit"
-                      disabled={
-                        uploadingDocuments || (!prompt.trim() && attachments.length === 0 && attachedDocuments.length === 0)
-                      }
-                    >
-                      SEND
-                    </button>
-                  )}
-                </div>
-              </div>
+
             </form>
             <p className="workspace-note">
               BLACK NEXUS models run on infrastructure we control. Responses may
