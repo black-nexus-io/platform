@@ -137,3 +137,59 @@ def test_semantic_cache_is_wired_for_streaming_and_non_streaming() -> None:
     assert "async def _prepare_semantic_cache" in source
     assert "cache_context: dict[str, Any] | None = None" in source
     assert "0.985" in source
+
+
+
+def test_gateway_routes_multimodal_requests_to_gemma_vision_even_when_prompt_mentions_code() -> None:
+    messages = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Review the code shown in this screenshot."},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGVsbG8="}},
+        ],
+    }]
+    assert gateway_service._resolve_model("Nexus 1 Pulse", messages) == "gemma3:4b"
+
+
+def test_gateway_converts_image_url_to_ollama_images_payload() -> None:
+    messages = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "What is in this picture?"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,Y2F0"}},
+        ],
+    }]
+    converted = gateway_service._ollama_messages(messages)
+    assert converted == [{"role": "user", "content": "What is in this picture?", "images": ["Y2F0"]}]
+
+
+def test_api_extracts_image_metadata_for_persistent_chat_history() -> None:
+    content = [
+        {"type": "text", "text": "Describe this cat."},
+        {"type": "image_url", "image_url": {
+            "url": "data:image/webp;base64,Y2F0", "name": "cat.webp", "mime_type": "image/webp"
+        }},
+    ]
+    images = platform_routes._message_images(content)
+    assert images == [{"name": "cat.webp", "type": "image/webp", "dataUrl": "data:image/webp;base64,Y2F0"}]
+
+
+def test_api_converts_multimodal_content_to_native_ollama_payload() -> None:
+    messages = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "Describe this cat."},
+            {"type": "image_url", "image_url": {"url": "data:image/png;base64,Y2F0"}},
+        ],
+    }]
+    assert platform_routes._ollama_native_messages(messages) == [
+        {"role": "user", "content": "Describe this cat.", "images": ["Y2F0"]}
+    ]
+
+
+def test_image_turns_skip_semantic_cache_and_session_api_selects_images() -> None:
+    source = (ROOT / "apps" / "api" / "app" / "platform_routes.py").read_text(encoding="utf-8")
+    sessions = (ROOT / "apps" / "api" / "app" / "sessions_routes.py").read_text(encoding="utf-8")
+    assert "cache_context = None if has_image_attachments" in source
+    assert "content,images,model" in source
+    assert "SELECT id,role,content,images,model,created_at FROM chat_messages" in sessions

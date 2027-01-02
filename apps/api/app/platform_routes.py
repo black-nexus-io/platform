@@ -83,6 +83,63 @@ def _message_text(content: Any) -> str:
     return ""
 
 
+def _message_images(content: Any) -> list[dict[str, str]]:
+    """Extract validated data-URL image attachments for durable chat history."""
+    if not isinstance(content, list):
+        return []
+    images: list[dict[str, str]] = []
+    for part in content:
+        if not isinstance(part, dict) or part.get("type") != "image_url":
+            continue
+        image = part.get("image_url", {})
+        url = image.get("url", "") if isinstance(image, dict) else ""
+        if not isinstance(url, str) or not url.startswith("data:image/") or ";base64," not in url:
+            continue
+        mime = url[5:].split(";", 1)[0].lower()
+        if mime not in {"image/png", "image/jpeg", "image/webp"}:
+            continue
+        images.append({
+            "name": str(image.get("name") or f"image-{len(images) + 1}"),
+            "type": str(image.get("mime_type") or mime),
+            "dataUrl": url,
+        })
+        if len(images) >= 4:
+            break
+    return images
+
+
+def _latest_user_images(messages: list[dict[str, Any]]) -> list[dict[str, str]]:
+    latest = next((item for item in reversed(messages) if item.get("role") == "user"), None)
+    return _message_images(latest.get("content")) if latest else []
+
+
+def _ollama_native_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert OpenAI-style image_url parts to Ollama's native images array."""
+    converted: list[dict[str, Any]] = []
+    for item in messages:
+        content = item.get("content", "")
+        if not isinstance(content, list):
+            converted.append(dict(item))
+            continue
+        text_parts: list[str] = []
+        images: list[str] = []
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "text":
+                text_parts.append(str(part.get("text", "")))
+            elif part.get("type") == "image_url":
+                image = part.get("image_url", {})
+                url = image.get("url", "") if isinstance(image, dict) else ""
+                if isinstance(url, str) and url.startswith("data:image/") and ";base64," in url:
+                    images.append(url.split(";base64,", 1)[1])
+        entry: dict[str, Any] = {"role": item.get("role", "user"), "content": "\n".join(text_parts) or "Analyze the attached image."}
+        if images:
+            entry["images"] = images[:4]
+        converted.append(entry)
+    return converted
+
+
 def _contains_cjk(text_value: str) -> bool:
     return re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", text_value or "") is not None
 
@@ -186,7 +243,7 @@ async def _ollama_chat_once(
                 f"{base_url}/api/chat",
                 json={
                     "model": runtime_model,
-                    "messages": messages,
+                    "messages": _ollama_native_messages(messages),
                     "stream": False,
                     "keep_alive": -1,
                     "options": {
@@ -397,15 +454,17 @@ async def _stream_chat_response(
                 {"id": session_id, "model": model},
             )
         if user_text:
+            latest_user_message = next((item for item in reversed(messages) if item.get("role") == "user"), {})
             db.execute(
-                text("""INSERT INTO chat_messages(id,session_id,tenant_id,user_id,role,content,model)
-                VALUES (:id,:session,:tenant,:user,'user',:content,:model)"""),
+                text("""INSERT INTO chat_messages(id,session_id,tenant_id,user_id,role,content,images,model)
+                VALUES (:id,:session,:tenant,:user,'user',:content,CAST(:images AS jsonb),:model)"""),
                 {
                     "id": uuid.uuid4(),
                     "session": session_id,
                     "tenant": access.tenant_id,
                     "user": access.user_id,
                     "content": user_text,
+                    "images": json.dumps(_message_images(latest_user_message.get("content"))),
                     "model": model,
                 },
             )
@@ -604,7 +663,8 @@ async def chat_completions(
                     "Official source directory entries are pointers only, not evidence that the page was consulted; open/check them with research tools before citing. "
                     "Never invent page numbers or citations. If the retrieved material does not answer the question, say so and distinguish sourced facts from general knowledge."
                 )
-    cache_context = await _prepare_semantic_cache(
+    has_image_attachments = bool(_latest_user_images(messages))
+    cache_context = None if has_image_attachments else await _prepare_semantic_cache(
         db, access, model, messages, payload.temperature, payload.max_tokens, zero_trace
     )
     if payload.stream:
@@ -651,17 +711,19 @@ async def chat_completions(
                 text("UPDATE chat_sessions SET updated_at=now(),model=:model WHERE id=:id"),
                 {"id": session_id, "model": model},
             )
-        latest_user = next((_message_text(m["content"]) for m in reversed(messages) if m["role"] == "user"), None)
+        latest_user_message = next((m for m in reversed(messages) if m["role"] == "user"), None)
+        latest_user = _message_text(latest_user_message["content"]) if latest_user_message else None
         if latest_user:
             db.execute(
-                text("""INSERT INTO chat_messages(id,session_id,tenant_id,user_id,role,content,model)
-                VALUES (:id,:session,:tenant,:user,'user',:content,:model)"""),
+                text("""INSERT INTO chat_messages(id,session_id,tenant_id,user_id,role,content,images,model)
+                VALUES (:id,:session,:tenant,:user,'user',:content,CAST(:images AS jsonb),:model)"""),
                 {
                     "id": uuid.uuid4(),
                     "session": session_id,
                     "tenant": access.tenant_id,
                     "user": access.user_id,
                     "content": latest_user,
+                    "images": json.dumps(_message_images(latest_user_message.get("content"))),
                     "model": model,
                 },
             )

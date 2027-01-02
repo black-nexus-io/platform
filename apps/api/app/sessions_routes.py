@@ -63,7 +63,7 @@ def get_session(
     if row is not None:
         messages = (
             db.execute(
-                text("""SELECT id,role,content,model,created_at FROM chat_messages
+                text("""SELECT id,role,content,images,model,created_at FROM chat_messages
             WHERE session_id=:id AND tenant_id=:tenant AND user_id=:user ORDER BY created_at"""),
                 {"id": session_id, "tenant": access.tenant_id, "user": access.user_id},
             )

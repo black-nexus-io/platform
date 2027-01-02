@@ -102,8 +102,25 @@ def _is_code_request(messages: list[dict[str, Any]] | None) -> bool:
     ) is not None
 
 
+def _has_image_payload(messages: list[dict[str, Any]] | None) -> bool:
+    if not messages:
+        return False
+    for item in messages:
+        if item.get("role") != "user":
+            continue
+        content = item.get("content")
+        if isinstance(content, list) and any(
+            isinstance(part, dict) and part.get("type") == "image_url"
+            for part in content
+        ):
+            return True
+    return False
+
+
 def _resolve_model(model: str, messages: list[dict[str, Any]] | None = None) -> str:
-    # Keep Gemma as the general reasoning model and route software tasks to the resident coder.
+    # Vision turns are pinned to Gemma 3; code routing applies only to text-only turns.
+    if _has_image_payload(messages):
+        return "gemma3:4b"
     if _is_code_request(messages):
         return os.getenv("OLLAMA_CODE_MODEL", "qwen2.5-coder:3b")
     return MODEL_ALIASES.get(model, "gemma3:4b")

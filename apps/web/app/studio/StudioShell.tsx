@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
-import VisionTools from "./VisionTools";
 
 type ImageAttachment = { name: string; type: string; dataUrl: string };
 type DocumentAttachment = { id: string; name: string };
@@ -24,6 +23,10 @@ type RecentSession = {
   message_count?: number;
 };
 type Model = { id: string; object: string; owned_by: string };
+
+function isModelFailure(content: string): boolean {
+  return /I couldn.t generate a complete answer on this attempt|Generisanje nije uspelo/i.test(content.trim());
+}
 type ApiKey = {
   id: string;
   name: string;
@@ -433,7 +436,6 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
   const [online, setOnline] = useState(false);
   const [error, setError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
-  const [visionOpen, setVisionOpen] = useState(false);
 
   const expireSession = useCallback(() => {
     window.localStorage.removeItem("nexus_session");
@@ -629,9 +631,10 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
       if (session.kind === "chat") {
         setMessages(
           (session.messages ?? []).map(
-            (message: { role: string; content: string }) => ({
+            (message: { role: string; content: string; images?: ImageAttachment[] | null }) => ({
               role: message.role === "user" ? "user" : "assistant",
               content: message.content,
+              ...(Array.isArray(message.images) && message.images.length ? { images: message.images } : {}),
             }),
           ),
         );
@@ -1065,7 +1068,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   { type: "text", text: item.content },
                   ...item.images.map((image) => ({
                     type: "image_url",
-                    image_url: { url: image.dataUrl },
+                    image_url: { url: image.dataUrl, name: image.name, mime_type: image.type },
                   })),
                 ],
               };
@@ -1168,12 +1171,13 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
         }
       }
       const opensArtifact = shouldOpenArtifact(answer);
+      setMessages([...next, { role: "assistant", content: answer, ...(isModelFailure(answer) ? { isError: true } : {}) }]);
       if (opensArtifact) {
         const hasArtifact = shouldOpenArtifact(answer);
         const visibleAnswer = hasArtifact
           ? artifactReadyMessage(text)
           : extractFinalAnswer(answer);
-        setMessages([...next, { role: "assistant", content: visibleAnswer }]);
+        setMessages([...next, { role: "assistant", content: visibleAnswer, ...(isModelFailure(visibleAnswer) ? { isError: true } : {}) }]);
         saveArtifact(
           diagramRequested ? "Verified diagram" : answer.includes("```") ? "Code artifact" : "Generated document",
           extractFinalAnswer(answer),
@@ -1870,6 +1874,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     </div>
                     {message.role === "assistant" &&
                       !message.isError &&
+                      !isModelFailure(message.content) &&
                       message.content.trim() &&
                       !busy && (
                         <div className="message-followups">
@@ -1931,6 +1936,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       )}
                     {message.role === "assistant" &&
                       !message.isError &&
+                      !isModelFailure(message.content) &&
                       message.content.trim() &&
                       !busy && (
                       <div className="message-feedback">
@@ -1959,7 +1965,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             void saveAssistantFeedback(index, true)
                           }
                         >
-                          ðŸ‘
+                          <svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 10v10H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2h3Z"/><path d="M7 10l4-7a2 2 0 0 1 2 2v4h5.2a2 2 0 0 1 2 2.4l-1.4 7A2 2 0 0 1 16.8 20H7"/></svg>
                         </button>
                         <button
                           type="button"
@@ -1976,7 +1982,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                             void saveAssistantFeedback(index, false)
                           }
                         >
-                          ðŸ‘Ž
+                          <svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 14V4H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h3Z"/><path d="M7 14l4 7a2 2 0 0 0 2-2v-4h5.2a2 2 0 0 0 2-2.4l-1.4-7A2 2 0 0 0 16.8 4H7"/></svg>
                         </button>
                       </div>
                     )}
@@ -2089,14 +2095,6 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     onChange={(event) => void uploadDocuments(event)}
                   />
                 </label>
-                <button
-                  type="button"
-                  className="upload-image-button"
-                  onClick={() => setVisionOpen((current) => !current)}
-                  disabled={busy}
-                >
-                  LOCAL VISION
-                </button>
                 {attachedDocuments.map((file) => (
                   <span className="composer-file-chip" key={file.id}>{file.name}</span>
                 ))}
@@ -2114,25 +2112,15 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                       aria-label={"Remove " + image.name}
                       onClick={() =>
                         setAttachments((current) =>
-                          current.filter(
-                            (item) => item.dataUrl !== image.dataUrl,
-                          ),
+                          current.filter((item) => item.dataUrl !== image.dataUrl),
                         )
                       }
                     >
-                      Ã—
+                      {"\u00D7"}
                     </button>
                   </div>
                 ))}
               </div>
-              {visionOpen && (
-                <VisionTools
-                  onClose={() => setVisionOpen(false)}
-                  onUseResult={(result) =>
-                    setPrompt((current) => (current ? current + "\n\n" + result : result))
-                  }
-                />
-              )}
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
