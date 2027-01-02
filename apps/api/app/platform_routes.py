@@ -95,8 +95,8 @@ def _apply_response_language_policy(messages: list[dict[str, Any]]) -> None:
     )
     if not latest_user:
         return
-    is_serbian_latin = bool(re.search(r"[čćžšđČĆŽŠĐ]", latest_user) or re.search(r"\b(šta|sta|sam|smo|su|testirao|testirala|želim|zelim|tačno|tacno|kako|zašto|zasto|može|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi)\b", latest_user, re.I))
-    is_serbian_cyrillic = bool(re.search(r"[ђјљњћџЂЈЉЊЋЏ]", latest_user))
+    is_serbian_latin = bool(re.search(r"[\u010d\u0107\u017e\u0161\u0111\u010c\u0106\u017d\u0160\u0110]", latest_user) or re.search(r"\b(šta|sta|sam|smo|su|testirao|testirala|želim|zelim|tačno|tacno|kako|zašto|zasto|može|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi)\b", latest_user, re.I))
+    is_serbian_cyrillic = bool(re.search(r"[\u0452\u0458\u0459\u045a\u045b\u045f\u0402\u0408\u0409\u040a\u040b\u040f]", latest_user))
     user_message = next((item for item in reversed(messages) if item.get("role") == "user"), None)
     if user_message is not None and isinstance(user_message.get("content"), str):
         explicit = ("OBAVEZNO: Ceo odgovor, svi naslovi, objašnjenja, liste i eventualni kratki sažetak pristupa napiši isključivo na srpskom jeziku (latinica). Ne koristi kineske znakove niti prelazi na engleski." if is_serbian_latin else "OBAVEZNO: Ceo odgovor napiši isključivo na srpskom jeziku (ćirilica). Ne koristi kineske znakove niti prelazi na engleski." if is_serbian_cyrillic else "MANDATORY: Write the entire response only in the same language and writing system as the user's request. Do not use CJK characters unless the user explicitly requests Chinese.")
@@ -111,7 +111,9 @@ def _apply_response_language_policy(messages: list[dict[str, Any]]) -> None:
         "Never invent a different expansion of RAG. "
         "Address every explicit sub-question, requested explanation and numbered requirement; do not omit parts of a multi-part request. "
         "For any visible THOUGHT PROCESS section, provide at most three short high-level bullets about approach and checks only. "
-        "Never repeat, paraphrase or preview the answer in those bullets; never reveal hidden chain-of-thought."
+        "Never repeat, paraphrase or preview the answer in those bullets; never reveal hidden chain-of-thought. "
+        "When responding in Serbian, use natural, idiomatic, grammatically correct Serbian with correct cases, gender and agreement. "
+        "Avoid literal translations and awkward constructions. Do not repeat the same sentence, claim or paragraph; state each point once."
     )
     system = next((item for item in messages if item.get("role") == "system"), None)
     if system is None:

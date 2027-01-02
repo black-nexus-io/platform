@@ -147,8 +147,8 @@ def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
     if _contains_cjk(latest_user):
         language = "Chinese"
     elif re.search(r"[\u0400-\u04ff]", latest_user):
-        language = "Serbian (Cyrillic)" if re.search(r"[ђјљњћџЂЈЉЊЋЏ]", latest_user) else "Russian"
-    elif re.search(r"[čćžšđČĆŽŠĐ]", latest_user) or re.search(r"\b(šta|sta|sam|smo|su|testirao|testirala|želim|zelim|tačno|tacno|kako|zašto|zasto|može|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi)\b", latest_user, re.I):
+        language = "Serbian (Cyrillic)" if re.search(r"[\u0452\u0458\u0459\u045a\u045b\u045f\u0402\u0408\u0409\u040a\u040b\u040f]", latest_user) else "Russian"
+    elif re.search(r"[\u010d\u0107\u017e\u0161\u0111\u010c\u0106\u017d\u0160\u0110]", latest_user) or re.search(r"\b(šta|sta|sam|smo|su|testirao|testirala|želim|zelim|tačno|tacno|kako|zašto|zasto|može|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi)\b", latest_user, re.I):
         language = "Serbian (Latin)"
     else:
         language = "the user's language"
@@ -164,7 +164,8 @@ def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
         "Never invent an alternative expansion for RAG. "
         "Address every explicit sub-question, requested explanation and numbered requirement in the user's message; do not stop after the first calculation or answer only the easiest part. "
         "When responding in Serbian, use natural, idiomatic, grammatically correct Serbian with correct cases, gender and agreement. "
-        "Avoid literal translations and awkward constructions. Do not repeat the same sentence, claim or paragraph; state each point once and move forward."
+        "Avoid literal translations and awkward constructions. Do not repeat the same sentence, claim or paragraph; state each point once and move forward. "
+        "Prefer concise, natural Serbian phrasing with correct grammatical cases, gender and number agreement."
     )
     system = next((item for item in messages if item.get("role") == "system"), None)
     if system is None:

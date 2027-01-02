@@ -2948,3 +2948,23 @@ button:disabled {
         overflow: visible;
     }
 }
+
+/* Keep the compact generation status beside the NEXUS message label. */
+.thinking-message .thinking-role {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 2px;
+    white-space: nowrap;
+}
+.thinking-message .thinking-indicator {
+    gap: 7px;
+    min-height: 16px;
+    color: #858585;
+    font-size: 10px;
+}
+.thinking-message .thinking-node {
+    width: 6px;
+    height: 6px;
+    flex-basis: 6px;
+}

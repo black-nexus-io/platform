@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Image from "next/image";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -321,9 +321,9 @@ function shouldOpenArtifact(content: string): boolean {
 
 function artifactReadyMessage(userText: string): string {
   if (/[\u0400-\u04ff]/.test(userText)) {
-    return "Ð”Ð¾ÐºÑƒÐ¼ÐµÐ½Ñ‚ Ñ˜Ðµ ÑÐ¿Ñ€ÐµÐ¼Ð°Ð½ Ñƒ Ð´ÐµÑÐ½Ð¾Ð¼ Ð¿Ð°Ð½ÐµÐ»Ñƒ (Live Artifact).";
+    return "Документ је спреман у десном панелу (Live Artifact).";
   }
-  if (/[ÄÄ‡Å¾Å¡Ä‘ÄŒÄ†Å½Å Ä]/.test(userText) || /\b(Å¡ta|sta|sam|smo|su|kako|molim|uradi|napravi|objasni|Å¾elim|zelim)\b/i.test(userText)) {
+  if (/[\u010d\u0107\u017e\u0161\u0111\u010c\u0106\u017d\u0160\u0110]/.test(userText) || /\b(šta|sta|sam|smo|su|kako|molim|uradi|napravi|objasni|želim|zelim|tačno|tacno|zašto|zasto|može|moze|dodaj|ukloni|sredi|testirao|testirala)\b/i.test(userText)) {
     return "Dokument je spreman u desnom panelu (Live Artifact).";
   }
   return "The document is ready in the right panel (Live Artifact).";
@@ -1945,10 +1945,12 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                 ))}
                 {busy && (!messages.length || messages[messages.length - 1]?.role !== "assistant" || !messages[messages.length - 1]?.content.trim()) && (
                   <article className="message assistant thinking-message" aria-live="polite">
-                    <div className="message-role">NEXUS</div>
-                    <div className="message-content thinking-indicator">
-                      <span className="thinking-node" aria-hidden="true" />
-                      <span>Thinking</span>
+                    <div className="message-role thinking-role">
+                      <span>NEXUS</span>
+                      <span className="thinking-indicator">
+                        <span className="thinking-node" aria-hidden="true" />
+                        <span>Thinking</span>
+                      </span>
                     </div>
                   </article>
                 )}

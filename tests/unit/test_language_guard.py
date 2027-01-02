@@ -78,3 +78,15 @@ def test_api_ollama_options_apply_repeat_penalty(monkeypatch):
     monkeypatch.setattr(platform_routes, "_model_config", lambda: ("http://ollama", "Nexus 1 Pulse", "ollama"))
     asyncio.run(platform_routes._ollama_chat_once([], "Nexus 1 Pulse", 0.2, 256, 5))
     assert captured["options"]["repeat_penalty"] == 1.18
+
+
+def test_gateway_uses_repeat_penalty_and_natural_serbian_style():
+    from gateway_service import _options
+    from gateway_service import _apply_language_policy
+
+    assert _options("Nexus 1 Pulse", 0.2, 128)["repeat_penalty"] == 1.18
+    messages = [{"role": "user", "content": "Objasni mi RAG."}]
+    _apply_language_policy(messages)
+    system = next(item["content"] for item in messages if item["role"] == "system")
+    assert "grammatically correct Serbian" in system
+    assert "Do not repeat the same sentence" in system
