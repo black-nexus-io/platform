@@ -14,16 +14,14 @@ import gateway_service  # noqa: E402
 from app import platform_routes  # noqa: E402
 
 
-def test_gateway_retries_empty_primary_with_qwen(monkeypatch) -> None:
+def test_gateway_retries_only_the_single_gemma_model(monkeypatch) -> None:
     calls: list[tuple[str, str, float | None]] = []
 
     async def fake_complete(
         messages, local_model, model, temperature, max_tokens, timeout_seconds=None
     ):
         calls.append((local_model, model, timeout_seconds))
-        if model == "Nexus 1 Vector":
-            raise HTTPException(status_code=502, detail="empty primary")
-        return "Qwen fallback answer", {"prompt_tokens": 10, "completion_tokens": 8}, []
+        raise HTTPException(status_code=502, detail="empty primary")
 
     monkeypatch.setattr(gateway_service, "_complete_with_tools", fake_complete)
     content, usage, _ = asyncio.run(
@@ -36,14 +34,12 @@ def test_gateway_retries_empty_primary_with_qwen(monkeypatch) -> None:
         )
     )
 
-    assert content == "Qwen fallback answer"
-    assert usage["completion_tokens"] == 8
-    assert calls[0][0:2] == ("gemma3:4b", "Nexus 1 Vector")
-    assert calls[1][0:2] == ("gemma3:4b", "Nexus 1 Vector")
-    assert calls[2][0:2] == ("qwen2.5:3b", "Nexus 1 Pulse")
+    assert "request was not completed" in content
+    assert usage["completion_tokens"] == 0
+    assert [call[0] for call in calls] == ["gemma3:4b", "gemma3:4b"]
 
 
-def test_api_retries_empty_primary_with_direct_qwen(monkeypatch) -> None:
+def test_api_retries_empty_primary_on_same_gemma_model(monkeypatch) -> None:
     calls: list[str] = []
 
     async def fake_once(messages, model, temperature, max_tokens, timeout_seconds):
@@ -72,7 +68,7 @@ def test_api_retries_empty_primary_with_direct_qwen(monkeypatch) -> None:
     assert calls == ["Nexus 1 Vector", "Nexus 1 Vector"]
 
 
-def test_api_gateway_fallback_uses_pulse_alias(monkeypatch) -> None:
+def test_api_gateway_retries_same_mode_model(monkeypatch) -> None:
     calls: list[str] = []
 
     async def fake_once(messages, model, temperature, max_tokens, timeout_seconds):
@@ -117,10 +113,27 @@ def test_gateway_routes_vector_horizon_and_bhs_to_gemma() -> None:
     ) == "gemma3:4b"
     assert gateway_service._resolve_model(
         "Nexus 1 Pulse", [{"role": "user", "content": "Explain how this system works."}]
-    ) == "qwen2.5:3b"
+    ) == "gemma3:4b"
+    assert set(platform_routes.MODEL_ALIASES.values()) == {"gemma3:4b"}
 
 
 def test_ollama_keepalive_defaults_to_one_model_for_low_ram() -> None:
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / "services" / "model-gateway" / "ollama_proxy.py").read_text(encoding="utf-8")
-    assert 'os.getenv("OLLAMA_KEEPALIVE_MODELS", "gemma3:4b")' in source
+    assert '"keep_alive": -1' in source
+
+
+def test_gateway_mode_profiles_share_gemma_but_bound_generation_cost() -> None:
+    assert set(gateway_service.MODEL_ALIASES.values()) == {"gemma3:4b"}
+    assert gateway_service._options("Nexus 1 Pulse", 0.7, 2048)["num_predict"] == 256
+    assert gateway_service._options("Nexus 1 Vector", 0.7, 2048)["num_predict"] == 768
+    assert gateway_service._options("Nexus 1 Horizon", 0.7, 2048)["num_predict"] == 1024
+    assert gateway_service._options("Nexus 1 Pulse", 0.7, 2048)["temperature"] == 0.25
+    assert gateway_service._options("Nexus 1 Horizon", 0.7, 2048)["temperature"] == 0.45
+
+
+def test_semantic_cache_is_wired_for_streaming_and_non_streaming() -> None:
+    source = (ROOT / "apps" / "api" / "app" / "platform_routes.py").read_text(encoding="utf-8")
+    assert "async def _prepare_semantic_cache" in source
+    assert "cache_context: dict[str, Any] | None = None" in source
+    assert "0.985" in source

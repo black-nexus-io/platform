@@ -27,9 +27,9 @@ from app.metering import charge_zero_trace_usage, ensure_positive_balance, recor
 router = APIRouter(prefix="/v1", tags=["NEXUS API"])
 
 MODEL_ALIASES = {
-    "Nexus 1 Pulse": "qwen2.5:3b",
+    "Nexus 1 Pulse": "gemma3:4b",
     "Nexus 1 Vector": "gemma3:4b",
-    "Nexus 1 Horizon": "qwen2.5:3b",
+    "Nexus 1 Horizon": "gemma3:4b",
 }
 
 
@@ -170,7 +170,7 @@ async def _ollama_chat_once(
                 json={
                     "model": runtime_model,
                     "messages": messages,
-                    "temperature": temperature,
+                    "temperature": min(temperature, {"Nexus 1 Pulse": 0.25, "Nexus 1 Vector": 0.35, "Nexus 1 Horizon": 0.45}.get(model, 0.35)),
                     "max_tokens": max_tokens,
                     "stream": False,
                 },
@@ -188,16 +188,16 @@ async def _ollama_chat_once(
                     "model": runtime_model,
                     "messages": messages,
                     "stream": False,
-                    "keep_alive": "5m",
+                    "keep_alive": -1,
                     "options": {
-                        "temperature": temperature,
-                        "num_predict": max_tokens,
-                        "repeat_penalty": 1.18,
+                        "temperature": min(temperature, {"Nexus 1 Pulse": 0.25, "Nexus 1 Vector": 0.35, "Nexus 1 Horizon": 0.45}.get(model, 0.35)),
+                        "num_predict": min(max_tokens, {"Nexus 1 Pulse": 256, "Nexus 1 Vector": 768, "Nexus 1 Horizon": 1024}.get(model, 512)),
+                        "repeat_penalty": 1.12,
                         "num_ctx": {
                             "Nexus 1 Pulse": 4096,
                             "Nexus 1 Vector": 4096,
                             "Nexus 1 Horizon": 4096,
-                        }.get(model, 2048 if model == "qwen2.5:3b" else 4096),
+                        }.get(model, 4096),
                     },
                 },
             )
@@ -214,7 +214,7 @@ async def _ollama_chat_once(
 async def _ollama_chat(
     messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int
 ) -> tuple[str, int, int]:
-    """Use the requested model first, then retry the active Qwen 2.5 3B fallback."""
+    """Use the locked Gemma runtime and retry the same model once after an invalid response."""
     messages = [dict(item) for item in messages]
     _apply_response_language_policy(messages)
     primary_error: Exception | None = None
@@ -245,27 +245,10 @@ async def _ollama_chat(
         primary_error = ValueError("Active model retry still returned CJK characters")
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         primary_error = exc
-    fallback_model = "Nexus 1 Pulse" if provider == "openai-compatible" else "qwen2.5:3b"
-    print(f"[nexus-api] primary model {model!r} failed or returned empty; retrying {fallback_model}: {primary_error}")
-    try:
-        fallback_timeout = float(
-            os.getenv(
-                "MODEL_GATEWAY_REQUEST_TIMEOUT" if provider == "openai-compatible" else "MODEL_GATEWAY_FALLBACK_TIMEOUT",
-                "240" if provider == "openai-compatible" else "180",
-            )
-        )
-        fallback_result = await _ollama_chat_once(
-            messages, fallback_model, temperature, max_tokens, fallback_timeout
-        )
-        latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
-        if _contains_cjk(fallback_result[0]) and not _contains_cjk(latest_user):
-            raise ValueError("Qwen fallback returned CJK characters for a non-Chinese request")
-        return fallback_result
-    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        print(f"[nexus-api] Qwen fallback failed: {exc}")
-        latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
-        failure = "Generisanje nije uspelo ni nakon automatskih pokušaja. Zahtev nije završen." if re.search(r"[čćžšđČĆŽŠĐ]|\b(sam|smo|su|testirao|testirala|šta|sta|kako|objasni|uradi)\b", latest_user, re.I) else "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed."
-        return (failure, 0, 0)
+    failure = "Local Gemma runtime failed after retry; the request was not completed."
+    print(f"[nexus-api] single Gemma runtime failed after retry: {primary_error}")
+    return (failure, 0, 0)
+
 
 
 async def _ensure_runtime_model(model: str) -> None:
@@ -286,16 +269,91 @@ async def _ensure_runtime_model(model: str) -> None:
             item.get("name") for item in payload.get("models", []) if isinstance(item, dict)
         }
         exists = _resolve_model(model) in available
-    fallback_exists = (
-        "Nexus 1 Pulse" in available
-        if provider == "openai-compatible"
-        else "qwen2.5:3b" in available
-    )
-    if not exists and not fallback_exists:
+    if not exists:
         raise HTTPException(
             status_code=503,
-            detail="Selected model and the Qwen 2.5 3B fallback are unavailable",
+            detail="The self-hosted Gemma 3 4B runtime is unavailable",
         )
+
+
+
+async def _prepare_semantic_cache(
+    db: Session,
+    access: TenantAccess,
+    model: str,
+    messages: list[dict[str, Any]],
+    temperature: float,
+    max_tokens: int,
+    zero_trace: bool,
+) -> dict[str, Any] | None:
+    """Use an exact DB hit first, then a tenant/user-scoped pgvector lookup."""
+    if zero_trace:
+        return None
+    user_text = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "").strip()
+    if not user_text:
+        return None
+    memory_active = db.execute(
+        text("SELECT 1 FROM nexus_memory_items WHERE tenant_id=:tenant AND user_id=:user LIMIT 1"),
+        {"tenant": access.tenant_id, "user": access.user_id},
+    ).scalar_one_or_none()
+    if memory_active:
+        return None
+    cache_text = json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    embedding_model = os.getenv("NEXUS_EMBEDDING_MODEL", "nomic-embed-text:latest")
+    fingerprint = hashlib.sha256(f"{access.user_id}:{temperature}:{max_tokens}:cache-v2".encode()).hexdigest()
+    prompt_hash = hashlib.sha256((model + "\0" + fingerprint + "\0" + cache_text).encode()).hexdigest()
+    context = {"embedding": None, "embedding_model": embedding_model, "fingerprint": fingerprint,
+               "prompt_hash": prompt_hash, "prompt_text": cache_text, "cached_response": None}
+    exact = db.execute(
+        text("""SELECT response_text FROM nexus_semantic_cache
+            WHERE tenant_id=:tenant AND model=:model AND prompt_hash=:hash
+              AND request_fingerprint=:fingerprint AND expires_at>now() LIMIT 1"""),
+        {"tenant": access.tenant_id, "model": model, "hash": prompt_hash, "fingerprint": fingerprint},
+    ).mappings().one_or_none()
+    if exact is not None:
+        context["cached_response"] = str(exact["response_text"])
+        context["cache_kind"] = "exact"
+        return context
+    try:
+        from app.workspace_routes import _embedding
+        embedding = await _embedding(cache_text[:6000])
+    except (HTTPException, httpx.HTTPError, ValueError, TypeError) as exc:
+        print(f"[semantic-cache] local embedding unavailable; bypassing cache: {exc}")
+        return None
+    context["embedding"] = embedding
+    nearest = db.execute(
+        text("""SELECT response_text, 1-(embedding <=> CAST(:embedding AS vector)) AS similarity
+            FROM nexus_semantic_cache
+            WHERE tenant_id=:tenant AND model=:model AND embedding_model=:embedding_model
+              AND request_fingerprint=:fingerprint AND expires_at>now()
+            ORDER BY embedding <=> CAST(:embedding AS vector) LIMIT 1"""),
+        {"embedding": embedding, "tenant": access.tenant_id, "model": model,
+         "embedding_model": embedding_model, "fingerprint": fingerprint},
+    ).mappings().one_or_none()
+    if nearest is not None and float(nearest["similarity"]) >= 0.985:
+        context["cached_response"] = str(nearest["response_text"])
+        context["cache_kind"] = "semantic"
+    return context
+
+
+def _store_semantic_cache(db: Session, access: TenantAccess, model: str,
+                          context: dict[str, Any] | None, response_text: str) -> None:
+    if not context or not context.get("embedding") or not response_text.strip():
+        return
+    if response_text.startswith(("Local Gemma runtime failed", "Generisanje nije uspelo", "I couldn't generate a complete answer")):
+        return
+    db.execute(
+        text("""INSERT INTO nexus_semantic_cache
+            (id,tenant_id,model,request_fingerprint,embedding_model,prompt_hash,prompt_text,response_text,embedding,expires_at)
+            VALUES (:id,:tenant,:model,:fingerprint,:embedding_model,:hash,:prompt,:response,CAST(:embedding AS vector),now()+interval '24 hours')
+            ON CONFLICT (tenant_id,model,prompt_hash) DO UPDATE SET
+            response_text=EXCLUDED.response_text, embedding=EXCLUDED.embedding,
+            expires_at=EXCLUDED.expires_at, created_at=now()"""),
+        {"id": uuid.uuid4(), "tenant": access.tenant_id, "model": model,
+         "fingerprint": context["fingerprint"], "embedding_model": context["embedding_model"],
+         "hash": context["prompt_hash"], "prompt": context["prompt_text"],
+         "response": response_text, "embedding": context["embedding"]},
+    )
 
 
 async def _stream_chat_response(
@@ -305,6 +363,7 @@ async def _stream_chat_response(
     model: str,
     messages: list[dict[str, str]],
     zero_trace: bool,
+    cache_context: dict[str, Any] | None = None,
 ) -> StreamingResponse:
     """Emit buffered SSE chunks after primary/fallback completion and persist the turn."""
     session_id: uuid.UUID | None = None
@@ -362,16 +421,22 @@ async def _stream_chat_response(
             + "\n\n"
         )
         try:
-            generation = asyncio.create_task(_ollama_chat(
-                messages, model, payload.temperature, payload.max_tokens
-            ))
-            while not generation.done():
-                try:
-                    await asyncio.wait_for(asyncio.shield(generation), timeout=12)
-                except asyncio.TimeoutError:
-                    # SSE comment keeps Render/proxies from treating a long inference as idle.
-                    yield ": keep-alive\n\n"
-            answer, prompt_tokens, completion_tokens = await generation
+            if cache_context and cache_context.get("cached_response") is not None:
+                answer = str(cache_context["cached_response"])
+                prompt_tokens = completion_tokens = 0
+            else:
+                generation = asyncio.create_task(_ollama_chat(
+                    messages, model, payload.temperature, payload.max_tokens
+                ))
+                while not generation.done():
+                    try:
+                        await asyncio.wait_for(asyncio.shield(generation), timeout=12)
+                    except asyncio.TimeoutError:
+                        # SSE comment keeps Render/proxies from treating a long inference as idle.
+                        yield ": keep-alive\n\n"
+                answer, prompt_tokens, completion_tokens = await generation
+                if not zero_trace:
+                    _store_semantic_cache(db, access, model, cache_context, answer)
             if not answer.strip():
                 raise HTTPException(status_code=502, detail="NEXUS fallback returned an empty response")
             for offset in range(0, len(answer), 72):
@@ -539,91 +604,26 @@ async def chat_completions(
                     "Official source directory entries are pointers only, not evidence that the page was consulted; open/check them with research tools before citing. "
                     "Never invent page numbers or citations. If the retrieved material does not answer the question, say so and distinguish sourced facts from general knowledge."
                 )
+    cache_context = await _prepare_semantic_cache(
+        db, access, model, messages, payload.temperature, payload.max_tokens, zero_trace
+    )
     if payload.stream:
-        return await _stream_chat_response(payload, access, db, model, messages, zero_trace)
-    started = time.perf_counter()
-    user_text = next((_message_text(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
-    cache_text = json.dumps(messages, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    embedding_model = os.getenv("NEXUS_EMBEDDING_MODEL", "nomic-embed-text:latest")
-    cache_embedding: str | None = None
-    request_fingerprint = hashlib.sha256(
-        (str(payload.temperature) + ":" + str(payload.max_tokens) + ":system-prompt-v1").encode()
-    ).hexdigest()
-    memory_active = False
-    cache_hit = None
-    if not zero_trace and user_text and model != "Nexus 1 Pulse":
-        memory_active = bool(
-            db.execute(
-                text(
-                    "SELECT 1 FROM nexus_memory_items WHERE tenant_id=:tenant AND user_id=:user LIMIT 1"
-                ),
-                {"tenant": access.tenant_id, "user": access.user_id},
-            ).scalar_one_or_none()
+        return await _stream_chat_response(
+            payload, access, db, model, messages, zero_trace, cache_context
         )
-        if not memory_active:
-            from app.workspace_routes import _embedding
-
-            db.execute(text("DELETE FROM nexus_semantic_cache WHERE expires_at<=now()"))
-            cache_embedding = await _embedding(cache_text)
-            cache_hit = (
-                db.execute(
-                    text("""SELECT response_text, 1-(embedding <=> CAST(:embedding AS vector)) AS similarity
-                FROM nexus_semantic_cache WHERE tenant_id=:tenant AND model=:model
-                AND embedding_model=:embedding_model AND request_fingerprint=:fingerprint AND expires_at>now()
-                ORDER BY embedding <=> CAST(:embedding AS vector) LIMIT 1"""),
-                    {
-                        "embedding": cache_embedding,
-                        "tenant": access.tenant_id,
-                        "model": model,
-                        "embedding_model": embedding_model,
-                        "fingerprint": request_fingerprint,
-                    },
-                )
-                .mappings()
-                .one_or_none()
-            )
-            if cache_hit is not None and float(cache_hit["similarity"]) < 0.96:
-                cache_hit = None
-    if cache_hit is not None:
-        content = str(cache_hit["response_text"])
-        prompt_tokens = 0
-        completion_tokens = 0
+    started = time.perf_counter()
+    cache_hit = bool(cache_context and cache_context.get("cached_response") is not None)
+    if cache_hit:
+        content = str(cache_context["cached_response"])
+        prompt_tokens = completion_tokens = 0
     else:
         content, prompt_tokens, completion_tokens = await _ollama_chat(
             messages, model, payload.temperature, payload.max_tokens
         )
+        if not zero_trace:
+            _store_semantic_cache(db, access, model, cache_context, content)
     session_id: uuid.UUID | None = None
     if not zero_trace:
-        if cache_hit is None and cache_embedding is not None and not memory_active and user_text:
-            digest = hashlib.sha256(
-                (
-                    model
-                    + "\0"
-                    + user_text
-                    + "\0"
-                    + str(payload.temperature)
-                    + "\0"
-                    + str(payload.max_tokens)
-                ).encode()
-            ).hexdigest()
-            db.execute(
-                text("""INSERT INTO nexus_semantic_cache
-                (id,tenant_id,model,request_fingerprint,embedding_model,prompt_hash,prompt_text,response_text,embedding,expires_at)
-                VALUES (:id,:tenant,:model,:fingerprint,:embedding_model,:hash,:prompt,:response,CAST(:embedding AS vector),now()+interval '24 hours')
-                ON CONFLICT (tenant_id,model,prompt_hash) DO UPDATE SET response_text=EXCLUDED.response_text,
-                embedding=EXCLUDED.embedding,expires_at=EXCLUDED.expires_at,created_at=now()"""),
-                {
-                    "id": uuid.uuid4(),
-                    "tenant": access.tenant_id,
-                    "model": model,
-                    "embedding_model": embedding_model,
-                    "fingerprint": request_fingerprint,
-                    "hash": digest,
-                    "prompt": user_text,
-                    "response": content,
-                    "embedding": cache_embedding,
-                },
-            )
         session_id = payload.session_id
         if session_id is None:
             session_id = uuid.uuid4()
@@ -679,7 +679,7 @@ async def chat_completions(
         )
     if zero_trace:
         charge_zero_trace_usage(db, access, model, prompt_tokens, completion_tokens)
-    elif cache_hit is None:
+    elif not cache_hit:
         _record_usage(
             db,
             access,
@@ -707,7 +707,7 @@ async def chat_completions(
             "completion_tokens": completion_tokens,
             "total_tokens": prompt_tokens + completion_tokens,
         },
-        "cached": cache_hit is not None,
+        "cached": cache_hit,
     }
     if session_id is not None:
         result["session_id"] = str(session_id)

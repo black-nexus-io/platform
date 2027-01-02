@@ -5,31 +5,25 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 async def _keep_models_warm() -> None:
-    """Refresh every installed Ollama model's residency every four minutes."""
-    interval = max(60, int(os.getenv("OLLAMA_KEEPALIVE_INTERVAL", "240")))
-    while True:
-        try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=5)) as client:
-                response = await client.get(f"{BASE}/api/tags")
-                response.raise_for_status()
-                configured = os.getenv("OLLAMA_KEEPALIVE_MODELS", "gemma3:4b")
-                keep_models = {name.strip() for name in configured.split(",") if name.strip()}
-                models = response.json().get("models", [])
-                for item in models:
-                    name = item.get("name") or item.get("model")
-                    if not name or name not in keep_models:
-                        continue
-                    try:
-                        await client.post(
-                            f"{BASE}/api/generate",
-                            json={"model": name, "prompt": " ", "stream": False,
-                                  "keep_alive": "5m", "options": {"num_predict": 1}},
-                        )
-                    except httpx.HTTPError as exc:
-                        print(f"[ollama-proxy] keep-alive failed for {name}: {exc}")
-        except (httpx.HTTPError, ValueError) as exc:
-            print(f"[ollama-proxy] keep-alive discovery failed: {exc}")
-        await asyncio.sleep(interval)
+    """Load the single primary model once and leave it resident in Ollama."""
+    model = os.getenv("OLLAMA_PRIMARY_MODEL", "gemma3:4b")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
+            response = await client.post(
+                f"{BASE}/api/generate",
+                json={
+                    "model": model,
+                    "prompt": "warm up",
+                    "stream": False,
+                    "keep_alive": -1,
+                    "options": {"num_predict": 1, "num_ctx": 4096},
+                },
+            )
+            response.raise_for_status()
+        print(f"[ollama-proxy] pinned {model} in memory (keep_alive=-1)")
+    except (httpx.HTTPError, ValueError) as exc:
+        # The first real chat request will retry loading the model if Ollama starts later.
+        print(f"[ollama-proxy] startup warm-up deferred: {exc}")
 
 
 @asynccontextmanager

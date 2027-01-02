@@ -45,12 +45,13 @@ class ChatRequest(BaseModel):
     stream: bool = False
 
 
+# One resident Q4 model prevents expensive model swaps on 8 GB machines.
 MODEL_ALIASES = {
-    "Nexus 1 Pulse": "qwen2.5:3b",
+    "Nexus 1 Pulse": "gemma3:4b",
     "Nexus 1 Vector": "gemma3:4b",
     "Nexus 1 Horizon": "gemma3:4b",
 }
-MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 4096}
+MODEL_CONTEXT = {"Nexus 1 Pulse": 3072, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 4096}
 TOOL_LABELS = {
     "web_search": "WEB SEARCH",
     "url_fetch": "URL FETCH",
@@ -81,11 +82,8 @@ def _is_bhs_request(messages: list[dict[str, Any]]) -> bool:
     ) is not None
 
 def _resolve_model(model: str, messages: list[dict[str, Any]] | None = None) -> str:
-    # Serbian/BHS requests prioritize Gemma's stronger local language output,
-    # even when the user selected the lightweight Pulse profile.
-    if messages and _is_bhs_request(messages):
-        return "gemma3:4b"
-    return MODEL_ALIASES.get(model, model)
+    # All modes and languages share the same resident local model.
+    return MODEL_ALIASES.get(model, "gemma3:4b")
 
 
 def _message_text(content: Any) -> str:
@@ -189,14 +187,18 @@ def _apply_language_policy(messages: list[dict[str, Any]]) -> None:
 
 
 def _options(model: str, temperature: float, max_tokens: int) -> dict[str, Any]:
-    # Qwen 2.5 3B is the local CPU Horizon fallback; a modestly warmer
-    # temperature helps synthesis while keeping the 2K context footprint small.
-    effective_temperature = max(temperature, 0.45) if model == "Nexus 1 Horizon" else temperature
+    # Modes tune generation only; the loaded model and KV context stay stable.
+    mode_defaults = {
+        "Nexus 1 Pulse": (0.25, 256),
+        "Nexus 1 Vector": (0.35, 768),
+        "Nexus 1 Horizon": (0.45, 1024),
+    }
+    default_temperature, default_tokens = mode_defaults.get(model, (0.35, 512))
     return {
-        "temperature": effective_temperature,
-        "num_predict": max_tokens,
+        "temperature": min(default_temperature, max(0.0, temperature)),
+        "num_predict": min(max_tokens, default_tokens) if max_tokens > 0 else default_tokens,
         "num_ctx": MODEL_CONTEXT.get(model, 4096),
-        "repeat_penalty": 1.18,
+        "repeat_penalty": 1.12,
     }
 
 
@@ -285,7 +287,7 @@ async def _complete_with_tools(
                         "messages": _ollama_messages(working),
                         "tools": TOOL_DEFINITIONS,
                         "stream": False,
-                        "keep_alive": "5m",
+                        "keep_alive": -1,
                         "options": _options(model, temperature, max_tokens),
                     },
                 )
@@ -351,7 +353,7 @@ async def _complete_with_fallback(
     temperature: float,
     max_tokens: int,
 ) -> tuple[str, dict[str, int], list[str]]:
-    """Retry empty, failed or cold-start primary generations on the local Qwen fallback."""
+    """Retry a failed generation once on the same resident Gemma model."""
     primary_error: Exception | None = None
     try:
         result = await _complete_with_tools(
@@ -372,16 +374,7 @@ async def _complete_with_fallback(
             return retry
     except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
         print(f"[model-gateway] active model retry failed: {exc}")
-    print(f"[model-gateway] primary model {model!r} failed or returned empty; retrying qwen2.5:3b: {primary_error}")
-    try:
-        fallback = await _complete_with_tools(
-            messages, "qwen2.5:3b", "Nexus 1 Pulse", temperature, max_tokens,
-            timeout_seconds=float(os.getenv("MODEL_GATEWAY_FALLBACK_TIMEOUT", "180")),
-        )
-        if fallback[0].strip():
-            return fallback
-    except (HTTPException, httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError) as exc:
-        print(f"[model-gateway] qwen2.5:3b fallback failed: {exc}")
+    print(f"[model-gateway] single resident Gemma runtime failed after retry: {primary_error}")
     latest_user = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
     failure = "Generisanje nije uspelo ni nakon automatskih pokušaja. Zahtev nije završen." if re.search(r"[čćžšđČĆŽŠĐ]|\b(sam|smo|su|testirao|testirala|šta|sta|kako|objasni|uradi)\b", latest_user, re.I) else "I couldn't generate a complete answer on this attempt. Please retry; the request was not completed."
     return (failure, {"prompt_tokens": 0, "completion_tokens": 0}, [])
@@ -406,7 +399,7 @@ async def _stream_once(
                     "messages": _ollama_messages(messages),
                     "tools": TOOL_DEFINITIONS,
                     "stream": True,
-                    "keep_alive": "5m",
+                    "keep_alive": -1,
                     "options": _options(model, temperature, max_tokens),
                 },
             ) as response:
@@ -528,7 +521,7 @@ async def embeddings(payload: dict[str, Any]) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Embedding input must be text or a list of text")
     try:
         async with httpx.AsyncClient(timeout=90, headers=_upstream_headers()) as client:
-            response = await client.post(f"{base}/api/embed", json={"model": model, "input": input_value})
+            response = await client.post(f"{base}/api/embed", json={"model": model, "input": input_value, "keep_alive": "30s"})
             response.raise_for_status()
         vectors = response.json().get("embeddings", [])
     except httpx.HTTPError as exc:

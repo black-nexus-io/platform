@@ -31,24 +31,22 @@ def test_api_rejects_cjk_from_last_resort_fallback(monkeypatch):
 
     async def fake_once(messages, model, temperature, max_tokens, timeout_seconds):
         calls.append(model)
-        if len(calls) < 3:
-            raise ValueError("generation failed")
-        return "\u4e2d\u6587\u7b54\u6848", 2, 2
+        raise ValueError("generation failed")
 
     monkeypatch.setattr(platform_routes, "_model_config", lambda: ("http://ollama", "Nexus 1 Pulse", "ollama"))
     monkeypatch.setattr(platform_routes, "_ollama_chat_once", fake_once)
     content, _, _ = asyncio.run(platform_routes._ollama_chat(
         [{"role": "user", "content": "Testirao sam sistem."}], "Nexus 1 Vector", 0.2, 128
     ))
-    assert "Generisanje nije uspelo" in content
-    assert calls == ["Nexus 1 Vector", "Nexus 1 Vector", "qwen2.5:3b"]
+    assert "request was not completed" in content
+    assert calls == ["Nexus 1 Vector", "Nexus 1 Vector"]
 
 
 def test_gateway_options_apply_repeat_penalty():
     from gateway_service import _options
 
-    assert _options("Nexus 1 Pulse", 0.2, 256)["repeat_penalty"] == 1.18
-    assert _options("Nexus 1 Horizon", 0.2, 256)["repeat_penalty"] == 1.18
+    assert _options("Nexus 1 Pulse", 0.2, 256)["repeat_penalty"] == 1.12
+    assert _options("Nexus 1 Horizon", 0.2, 256)["repeat_penalty"] == 1.12
 
 
 def test_api_ollama_options_apply_repeat_penalty(monkeypatch):
@@ -77,14 +75,14 @@ def test_api_ollama_options_apply_repeat_penalty(monkeypatch):
     monkeypatch.setattr(platform_routes.httpx, "AsyncClient", FakeClient)
     monkeypatch.setattr(platform_routes, "_model_config", lambda: ("http://ollama", "Nexus 1 Pulse", "ollama"))
     asyncio.run(platform_routes._ollama_chat_once([], "Nexus 1 Pulse", 0.2, 256, 5))
-    assert captured["options"]["repeat_penalty"] == 1.18
+    assert captured["options"]["repeat_penalty"] == 1.12
 
 
 def test_gateway_uses_repeat_penalty_and_natural_serbian_style():
     from gateway_service import _options
     from gateway_service import _apply_language_policy
 
-    assert _options("Nexus 1 Pulse", 0.2, 128)["repeat_penalty"] == 1.18
+    assert _options("Nexus 1 Pulse", 0.2, 128)["repeat_penalty"] == 1.12
     messages = [{"role": "user", "content": "Objasni mi RAG."}]
     _apply_language_policy(messages)
     system = next(item["content"] for item in messages if item["role"] == "system")
