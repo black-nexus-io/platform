@@ -21,3 +21,6 @@ build/
 var/
 
 runtime/
+
+.vercel
+.env*

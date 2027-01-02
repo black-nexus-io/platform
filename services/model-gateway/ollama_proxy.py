@@ -5,25 +5,29 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 async def _keep_models_warm() -> None:
-    """Load the single primary model once and leave it resident in Ollama."""
-    model = os.getenv("OLLAMA_PRIMARY_MODEL", "gemma3:4b")
-    try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
-            response = await client.post(
-                f"{BASE}/api/generate",
-                json={
-                    "model": model,
-                    "prompt": "warm up",
-                    "stream": False,
-                    "keep_alive": -1,
-                    "options": {"num_predict": 1, "num_ctx": 4096},
-                },
-            )
-            response.raise_for_status()
-        print(f"[ollama-proxy] pinned {model} in memory (keep_alive=-1)")
-    except (httpx.HTTPError, ValueError) as exc:
-        # The first real chat request will retry loading the model if Ollama starts later.
-        print(f"[ollama-proxy] startup warm-up deferred: {exc}")
+    """Pin the primary model; optionally preload the coder when RAM headroom allows."""
+    models = [(os.getenv("OLLAMA_PRIMARY_MODEL", "gemma3:4b"), 2048)]
+    preload_code = os.getenv("OLLAMA_PRELOAD_CODE_MODEL", "0").strip().lower() in {"1", "true", "yes"}
+    if preload_code:
+        models.append((os.getenv("OLLAMA_CODE_MODEL", "qwen2.5-coder:3b"), 2048))
+
+    async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=10)) as client:
+        for model, context_size in models:
+            try:
+                response = await client.post(
+                    f"{BASE}/api/generate",
+                    json={
+                        "model": model,
+                        "prompt": "warm up",
+                        "stream": False,
+                        "keep_alive": -1,
+                        "options": {"num_predict": 1, "num_ctx": context_size},
+                    },
+                )
+                response.raise_for_status()
+                print(f"[ollama-proxy] pinned {model} in memory (context={context_size}, keep_alive=-1)")
+            except (httpx.HTTPError, ValueError) as exc:
+                print(f"[ollama-proxy] warm-up deferred for {model}: {exc}")
 
 
 @asynccontextmanager

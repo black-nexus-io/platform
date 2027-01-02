@@ -2979,3 +2979,136 @@ button:disabled {
     font-size: 12px;
     line-height: 1.5;
 }
+
+.vision-tools {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0;
+    padding: 16px;
+    border: 1px solid #383838;
+    border-radius: 8px;
+    background: #111;
+}
+.vision-tools-heading {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+}
+.vision-tools-eyebrow,
+.vision-engine {
+    color: #a98f78;
+    font-size: 9px;
+    letter-spacing: .12em;
+}
+.vision-tools-heading h3 {
+    margin: 5px 0;
+    color: #f0ece7;
+    font-size: 16px;
+    font-weight: 600;
+}
+.vision-tools-heading p,
+.vision-status {
+    margin: 0;
+    color: #929292;
+    font-size: 11px;
+    line-height: 1.5;
+}
+.vision-tools-close {
+    align-self: flex-start;
+    border: 0;
+    background: transparent;
+    color: #aaa;
+    font-size: 22px;
+    cursor: pointer;
+}
+.vision-file-picker {
+    display: flex;
+    align-items: center;
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px dashed #4a4a4a;
+    border-radius: 5px;
+    color: #d6d0c9;
+    font-size: 11px;
+    cursor: pointer;
+}
+.vision-file-picker input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+.vision-preview {
+    max-height: 220px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: #080808;
+}
+.vision-preview img {
+    display: block;
+    max-width: 100%;
+    max-height: 220px;
+    margin: 0 auto;
+    object-fit: contain;
+}
+.vision-tools-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.vision-run-button,
+.vision-use-button {
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid #5a5148;
+    border-radius: 4px;
+    background: #c8a98e;
+    color: #141414;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    cursor: pointer;
+}
+.vision-use-button {
+    background: transparent;
+    color: #d7c6b7;
+}
+.vision-run-button:disabled,
+.vision-use-button:disabled {
+    opacity: .4;
+    cursor: not-allowed;
+}
+.vision-results {
+    display: grid;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid #292929;
+    color: #ded8d1;
+    font-size: 11px;
+}
+.vision-results ul {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.vision-results li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    color: #aaa;
+}
+.vision-results pre {
+    max-height: 160px;
+    overflow: auto;
+    margin: 0;
+    white-space: pre-wrap;
+    color: #bdbdbd;
+    font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.vision-engine {
+    margin: 0;
+    letter-spacing: .04em;
+}

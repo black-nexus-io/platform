@@ -2,3 +2,10 @@ node_modules
 .next
 **/next-env.d.ts
 **/tsconfig.tsbuildinfo
+
+# Third-party browser runtimes and model weights are shipped as-is.
+apps/web/public/models/**
+apps/web/public/vision/**
+
+# Legacy Studio monolith is formatted incrementally to avoid unrelated churn.
+apps/web/app/studio/StudioShell.tsx

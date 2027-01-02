@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { ChangeEvent, FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import VisionTools from "./VisionTools";
 
 type ImageAttachment = { name: string; type: string; dataUrl: string };
 type DocumentAttachment = { id: string; name: string };
@@ -432,6 +433,7 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
   const [online, setOnline] = useState(false);
   const [error, setError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
+  const [visionOpen, setVisionOpen] = useState(false);
 
   const expireSession = useCallback(() => {
     window.localStorage.removeItem("nexus_session");
@@ -2087,6 +2089,14 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                     onChange={(event) => void uploadDocuments(event)}
                   />
                 </label>
+                <button
+                  type="button"
+                  className="upload-image-button"
+                  onClick={() => setVisionOpen((current) => !current)}
+                  disabled={busy}
+                >
+                  LOCAL VISION
+                </button>
                 {attachedDocuments.map((file) => (
                   <span className="composer-file-chip" key={file.id}>{file.name}</span>
                 ))}
@@ -2115,6 +2125,14 @@ export default function HomePage({ mode = "studio" }: { mode?: "studio" | "platf
                   </div>
                 ))}
               </div>
+              {visionOpen && (
+                <VisionTools
+                  onClose={() => setVisionOpen(false)}
+                  onUseResult={(result) =>
+                    setPrompt((current) => (current ? current + "\n\n" + result : result))
+                  }
+                />
+              )}
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}

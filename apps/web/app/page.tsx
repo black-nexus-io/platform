@@ -117,19 +117,60 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <section className="landing-section profession-showcase" id="work-examples">
+      <section
+        className="landing-section profession-showcase"
+        id="work-examples"
+      >
         <div className="landing-section-head">
           <span className="landing-index">01 / EVERYDAY WORK</span>
-          <h2>One workspace.<br /><em>Many kinds of work.</em></h2>
-          <p>Describe the outcome you need. BLACK NEXUS infers the task context and adapts its approach automatically, without asking you to choose a profession.</p>
+          <h2>
+            One workspace.
+            <br />
+            <em>Many kinds of work.</em>
+          </h2>
+          <p>
+            Describe the outcome you need. BLACK NEXUS infers the task context
+            and adapts its approach automatically, without asking you to choose
+            a profession.
+          </p>
         </div>
         <div className="task-example-grid">
-          <article><span>01 / DOCUMENTS</span><h3>Review a contract</h3><p>Extract obligations, deadlines, unclear clauses and risks that need verification.</p></article>
-          <article><span>02 / RESEARCH</span><h3>Summarise evidence</h3><p>Compare sources, separate findings from assumptions and identify open questions.</p></article>
-          <article><span>03 / PLANNING</span><h3>Calculate and plan</h3><p>Work through budgets, scenarios, timelines and practical next steps.</p></article>
-          <article><span>04 / BUILDING</span><h3>Write or create</h3><p>Draft content, develop code and turn ideas into usable deliverables.</p></article>
+          <article>
+            <span>01 / DOCUMENTS</span>
+            <h3>Review a contract</h3>
+            <p>
+              Extract obligations, deadlines, unclear clauses and risks that
+              need verification.
+            </p>
+          </article>
+          <article>
+            <span>02 / RESEARCH</span>
+            <h3>Summarise evidence</h3>
+            <p>
+              Compare sources, separate findings from assumptions and identify
+              open questions.
+            </p>
+          </article>
+          <article>
+            <span>03 / PLANNING</span>
+            <h3>Calculate and plan</h3>
+            <p>
+              Work through budgets, scenarios, timelines and practical next
+              steps.
+            </p>
+          </article>
+          <article>
+            <span>04 / BUILDING</span>
+            <h3>Write or create</h3>
+            <p>
+              Draft content, develop code and turn ideas into usable
+              deliverables.
+            </p>
+          </article>
         </div>
-        <a className="landing-secondary" href="/studio">OPEN NEXUS STUDIO <span>↗</span></a>
+        <a className="landing-secondary" href="/studio">
+          OPEN NEXUS STUDIO <span>↗</span>
+        </a>
       </section>
 
       <section className="landing-section war-room-section" id="war-room">

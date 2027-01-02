@@ -81,8 +81,31 @@ def _is_bhs_request(messages: list[dict[str, Any]]) -> bool:
         re.IGNORECASE,
     ) is not None
 
+def _is_code_request(messages: list[dict[str, Any]] | None) -> bool:
+    if not messages:
+        return False
+    latest = next(
+        (_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"),
+        "",
+    )
+    if not latest:
+        return False
+    if "```" in latest:
+        return True
+    return re.search(
+        r"\b(typescript|javascript|python|sql|react|next\.js|html|css|docker|powershell|bash|terminal|"
+        r"programir\w*|kodir\w*|skript\w*|funkcij\w*|komponent\w*|debug\w*|refactor\w*|"
+        r"compile\w*|stack trace|exception|bug|npm|npx|git|github|vercel|ollama|vulkan|onnx|"
+        r"transformers\.js|api endpoint|implement\w*|write code|code review|source code)\b",
+        latest,
+        re.IGNORECASE,
+    ) is not None
+
+
 def _resolve_model(model: str, messages: list[dict[str, Any]] | None = None) -> str:
-    # All modes and languages share the same resident local model.
+    # Keep Gemma as the general reasoning model and route software tasks to the resident coder.
+    if _is_code_request(messages):
+        return os.getenv("OLLAMA_CODE_MODEL", "qwen2.5-coder:3b")
     return MODEL_ALIASES.get(model, "gemma3:4b")
 
 
