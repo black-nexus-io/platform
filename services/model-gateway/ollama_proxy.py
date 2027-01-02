@@ -12,10 +12,12 @@ async def _keep_models_warm() -> None:
             async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=5)) as client:
                 response = await client.get(f"{BASE}/api/tags")
                 response.raise_for_status()
+                configured = os.getenv("OLLAMA_KEEPALIVE_MODELS", "gemma3:4b")
+                keep_models = {name.strip() for name in configured.split(",") if name.strip()}
                 models = response.json().get("models", [])
                 for item in models:
                     name = item.get("name") or item.get("model")
-                    if not name:
+                    if not name or name not in keep_models:
                         continue
                     try:
                         await client.post(

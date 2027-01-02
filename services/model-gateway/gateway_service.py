@@ -48,9 +48,9 @@ class ChatRequest(BaseModel):
 MODEL_ALIASES = {
     "Nexus 1 Pulse": "qwen2.5:3b",
     "Nexus 1 Vector": "gemma3:4b",
-    "Nexus 1 Horizon": "qwen2.5:3b",
+    "Nexus 1 Horizon": "gemma3:4b",
 }
-MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 3072, "Nexus 1 Horizon": 2048}
+MODEL_CONTEXT = {"Nexus 1 Pulse": 2048, "Nexus 1 Vector": 4096, "Nexus 1 Horizon": 4096}
 TOOL_LABELS = {
     "web_search": "WEB SEARCH",
     "url_fetch": "URL FETCH",
@@ -70,7 +70,21 @@ def _upstream_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"} if token else {}
 
 
-def _resolve_model(model: str) -> str:
+def _is_bhs_request(messages: list[dict[str, Any]]) -> bool:
+    latest = next((_message_text(item.get("content", "")) for item in reversed(messages) if item.get("role") == "user"), "")
+    if re.search(r"[\u010d\u0107\u017e\u0161\u0111\u010c\u0106\u017d\u0160\u0110]", latest):
+        return True
+    return re.search(
+        r"\b(ja|ti|mi|vi|sta|kako|zasto|zelim|moze|molim|uradi|napravi|objasni|koliko|dodaj|ukloni|sredi|treba|hocu|necu|da li|moj|moja|moje|ovaj|ova|ovo|sistem|radi|greska)\b",
+        latest,
+        re.IGNORECASE,
+    ) is not None
+
+def _resolve_model(model: str, messages: list[dict[str, Any]] | None = None) -> str:
+    # Serbian/BHS requests prioritize Gemma's stronger local language output,
+    # even when the user selected the lightweight Pulse profile.
+    if messages and _is_bhs_request(messages):
+        return "gemma3:4b"
     return MODEL_ALIASES.get(model, model)
 
 
@@ -549,7 +563,8 @@ async def models() -> dict[str, Any]:
 async def chat(payload: ChatRequest) -> Any:
     base, default = _config()
     model = payload.model or default
-    local_model = _resolve_model(model)
+    messages = [item.model_dump() for item in payload.messages]
+    local_model = _resolve_model(model, messages)
     if model not in MODEL_ALIASES:
         raise HTTPException(status_code=400, detail="Unsupported NEXUS model")
     if payload.stream:
@@ -559,7 +574,7 @@ async def chat(payload: ChatRequest) -> Any:
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
     content, usage, tool_events = await _complete_with_fallback(
-        [item.model_dump() for item in payload.messages],
+        messages,
         local_model,
         model,
         payload.temperature,

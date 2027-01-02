@@ -107,3 +107,20 @@ def test_api_language_policy_limits_thought_process_and_locks_language() -> None
     assert "same language" in system
     assert "at most three short high-level bullets" in system
     assert "Never repeat, paraphrase or preview the answer" in system
+
+
+def test_gateway_routes_vector_horizon_and_bhs_to_gemma() -> None:
+    assert gateway_service._resolve_model("Nexus 1 Vector") == "gemma3:4b"
+    assert gateway_service._resolve_model("Nexus 1 Horizon") == "gemma3:4b"
+    assert gateway_service._resolve_model(
+        "Nexus 1 Pulse", [{"role": "user", "content": "Objasni mi kako radi sistem."}]
+    ) == "gemma3:4b"
+    assert gateway_service._resolve_model(
+        "Nexus 1 Pulse", [{"role": "user", "content": "Explain how this system works."}]
+    ) == "qwen2.5:3b"
+
+
+def test_ollama_keepalive_defaults_to_one_model_for_low_ram() -> None:
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[2] / "services" / "model-gateway" / "ollama_proxy.py").read_text(encoding="utf-8")
+    assert 'os.getenv("OLLAMA_KEEPALIVE_MODELS", "gemma3:4b")' in source
